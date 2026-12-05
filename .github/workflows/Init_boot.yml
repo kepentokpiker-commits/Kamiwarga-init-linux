@@ -489,6 +489,13 @@ jobs:
               missing_bionic_tokens += ["libscudo"]
           if not os.path.isdir(os.path.join(top, "external/arm-optimized-routines")):
               missing_bionic_tokens += ["libarm-optimized-routines-math"]
+          if not os.path.isdir(os.path.join(top, "kernel")):
+              missing_bionic_tokens += [
+                  "kernel/uapi/asm-x86",
+                  "kernel/android/scsi",
+                  "kernel/uapi/asm-arm",
+                  "kernel/uapi/asm-riscv",
+              ]
 
           changed_bionic = 0
           if os.path.isdir(bionic_dir):
@@ -641,6 +648,11 @@ jobs:
           TARGET_NO_KERNEL := true
           TARGET_CPU_SMP := true
           TARGET_SUPPORTS_64_BIT_APPS := true
+          BOARD_USES_RECOVERY_AS_BOOT := false
+          BOARD_INCLUDE_DTBO := false
+          BOARD_RAMDISK_USE_LZ4 := false
+          BOARD_MKBOOTIMG_ARGS :=
+          TARGET_USERIMAGES_USE_EXT4 := true
           EOF
 
       - name: Diagnosa makefile yang kurang
