@@ -199,7 +199,7 @@ jobs:
             fi
           done
 
-          for extra_ext in libchrome e2fsprogs fec lz4 lzma xz zstd sqlite pcre gwp_asan scudo arm-optimized-routines squashfs-tools; do
+          for extra_ext in libchrome e2fsprogs fec lz4 lzma xz zstd sqlite pcre gwp_asan scudo arm-optimized-routines squashfs-tools boringssl; do
             if [ -d "$GITHUB_WORKSPACE/external/$extra_ext" ]; then
               mkdir -p "$TOP/external/$extra_ext"
               rsync -a --exclude=.git "$GITHUB_WORKSPACE/external/$extra_ext/" "$TOP/external/$extra_ext/"
@@ -208,6 +208,11 @@ jobs:
               echo "external: folder $extra_ext tidak ditemukan di repo (memakai versi manifest jika ada)"
             fi
           done
+
+          if [ -f "$TOP/external/boringssl/Android.bp" ] && [ ! -f "$TOP/external/boringssl/sources.bp" ]; then
+            touch "$TOP/external/boringssl/sources.bp"
+            echo "boringssl: membuat sources.bp kosong sebagai fallback"
+          fi
 
           if [ -d "$TOP/external/e2fsprogs/lib/uuid" ]; then
             if [ ! -f "$TOP/external/e2fsprogs/lib/uuid/config.h" ]; then
