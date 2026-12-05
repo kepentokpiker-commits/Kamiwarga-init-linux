@@ -1,0 +1,869 @@
+name: init-boot
+
+on:
+  workflow_dispatch:
+    inputs:
+      varian:
+        description: "user atau userdebug"
+        default: "user"
+        type: choice
+        options:
+          - user
+          - userdebug
+      release:
+        description: "TARGET_RELEASE"
+        default: "aosp_current"
+        type: string
+      cetak_daftar:
+        description: "Cetak & simpan daftar file repo yang terpakai saat build"
+        default: "artifact"
+        type: choice
+        options:
+          - artifact
+          - log_dan_artifact
+          - tidak
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    defaults:
+      run:
+        shell: bash
+    env:
+      VARIAN: ${{ inputs.varian }}
+      RELEASE: ${{ inputs.release }}
+      CETAK_DAFTAR: ${{ inputs.cetak_daftar }}
+      TOP: /home/runner/aosp
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cek susunan repo
+        run: |
+          echo "Entri di akar repo:"
+          ls -A
+          if [ ! -f system/core/init/Android.bp ]; then
+            echo "::error title=Susunan repo::system/core/init/Android.bp tidak ada"
+            exit 1
+          fi
+
+      - name: Siapkan runner dan disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/share/swift /usr/local/share/boost /opt/az /usr/share/miniconda || true
+          docker system prune -af > /dev/null 2>&1 || true
+          sudo apt-get clean
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq rsync python3 git curl zip unzip bison flex xsltproc libxml2-utils build-essential > /dev/null
+          sudo apt-get clean
+
+          A_ROOT=$(df --output=avail -BG / | tail -n 1 | tr -dc '0-9')
+          A_MNT=$(df --output=avail -BG /mnt 2>/dev/null | tail -n 1 | tr -dc '0-9' || echo 0)
+          echo "Sisa ruang: / ${A_ROOT}G, /mnt ${A_MNT}G"
+
+          if [ "${A_MNT:-0}" -gt "${A_ROOT:-0}" ]; then
+            sudo mkdir -p /mnt/aosp
+            sudo chown "$USER" /mnt/aosp
+            ln -sfn /mnt/aosp "$TOP"
+            SWAP_FILE="/mnt/swapfile"
+            BEST="${A_MNT:-0}"
+            echo "Pohon build ditaruh di /mnt/aosp (symlink $TOP)"
+          else
+            mkdir -p "$TOP"
+            SWAP_FILE="/swapfile"
+            BEST="${A_ROOT:-0}"
+            echo "Pohon build ditaruh di $TOP"
+          fi
+
+          if [ "$BEST" -lt 30 ]; then
+            echo "::error title=Ruang disk kurang::tersedia ${BEST}G, perlu minimal 30G"
+            exit 1
+          fi
+
+          SWAP_GB=4
+          if [ "$BEST" -ge 50 ]; then
+            SWAP_GB=8
+          fi
+
+          sudo swapoff -a || true
+          sudo rm -f /swapfile /mnt/swapfile
+          sudo fallocate -l "${SWAP_GB}G" "$SWAP_FILE" || sudo dd if=/dev/zero of="$SWAP_FILE" bs=1M count=$((SWAP_GB * 1024)) status=none
+          sudo chmod 600 "$SWAP_FILE"
+          sudo mkswap "$SWAP_FILE" >/dev/null
+          sudo swapon "$SWAP_FILE"
+          free -h
+
+      - name: Ambil alat build
+        run: |
+          T0=$(date +%s)
+          tm() { local s=$(( $(date +%s) - T0 )); printf '%02d:%02d' $((s/60)) $((s%60)); }
+          banner() { echo; echo "=============================================="; echo "  $1"; echo "=============================================="; }
+
+          banner "LANGKAH 1/4  Siapkan repo tool"
+          mkdir -p "$HOME/bin"
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo > "$HOME/bin/repo"
+          chmod +x "$HOME/bin/repo"
+          git config --global user.name ci
+          git config --global user.email ci@example.com
+          echo "[ OK ] repo tool siap ($(tm))"
+
+          mkdir -p "$TOP"
+          cd "$TOP"
+          banner "LANGKAH 2/4  repo init, manifest android-16.0.0_r2"
+          "$HOME/bin/repo" init -q --no-repo-verify --depth=1 -u https://android.googlesource.com/platform/manifest -b android-16.0.0_r2
+          echo "[ OK ] repo init selesai ($(tm))"
+
+          banner "LANGKAH 3/4  Pilih proyek alat build"
+          python3 - <<'PY' > "$HOME/projects.txt"
+          import re, xml.etree.ElementTree as ET
+          pola = [
+              r'^build/',
+              r'^system/tools/(aidl|xsdc)$',
+              r'^toolchain/pgo-profiles$',
+              r'^prebuilts/(build-tools|go/linux-x86|rust|jdk/jdk21|clang/host/linux-x86|gcc/linux-x86/host/x86_64-linux-glibc2\.17-4\.8)$',
+              r'^external/(golang-protobuf|starlark-go|go-cmp|libcxx|libcxxabi|libunwind|compiler-rt|sqlite|libchrome|scudo|gwp_asan|arm-optimized-routines|llvm-libc|squashfs-tools)$'
+          ]
+          for p in ET.parse('.repo/manifests/default.xml').getroot().iter('project'):
+              path = p.get('path') or p.get('name')
+              if path and any(re.search(x, path) for x in pola):
+                  print(path)
+          PY
+
+          N=$(wc -l < "$HOME/projects.txt")
+          echo "Jumlah proyek yang akan diambil: $N"
+          echo "::group::Daftar proyek"; cat "$HOME/projects.txt"; echo "::endgroup::"
+          if [ "$N" -eq 0 ]; then
+            echo "::error title=Daftar proyek kosong::pola tidak cocok dengan manifest"
+            exit 1
+          fi
+
+          banner "LANGKAH 4/4  repo sync, $N proyek"
+          (
+            "$HOME/bin/repo" sync -c -q --no-tags --no-clone-bundle -j8 $(cat "$HOME/projects.txt") > /tmp/sync.log 2>&1
+            echo $? > /tmp/sync.rc
+          ) &
+          PID=$!
+
+          while kill -0 "$PID" 2>/dev/null; do
+            sleep 20
+            DONE=0
+            while IFS= read -r p; do
+              if [ -e "$TOP/$p/.git" ]; then
+                DONE=$((DONE+1))
+              fi
+            done < "$HOME/projects.txt"
+            A=$(df --output=avail -BG / "$TOP" | tail -n +2 | tr -dc '0-9\n' | sort -n | head -n 1)
+            F=$(( DONE * 20 / N ))
+            BAR="$(printf '%*s' "$F" '' | tr ' ' '#')$(printf '%*s' $((20-F)) '' | tr ' ' '-')"
+            LAST_LINE=$(tail -n 1 /tmp/sync.log 2>/dev/null | tr '\r' '\n' | tail -n 1 | cut -c1-70)
+            echo "[$(tm)] [$BAR] $DONE/$N proyek | disk sisa ${A}G | $LAST_LINE"
+            if [ "${A:-99}" -lt 4 ]; then
+              pkill -f '[r]epo sync' || true
+              sleep 3
+              echo "::error title=Disk hampir habis::sisa ${A}G, repo sync dihentikan"
+              du -sh "$TOP/.repo" "$TOP"/prebuilts/* "$TOP"/build/* "$TOP"/external/* 2>/dev/null | sort -rh | head -n 12 || true
+              exit 1
+            fi
+          done
+
+          wait "$PID" || true
+          RC=$(cat /tmp/sync.rc 2>/dev/null || echo 1)
+          if [ "$RC" != 0 ]; then
+            echo "####  GAGAL: repo sync (exit $RC)  ####"
+            tail -n 25 /tmp/sync.log | cut -c1-200
+            echo "::error title=repo sync gagal (exit $RC)::lihat 25 baris terakhir di atas"
+            exit "$RC"
+          fi
+
+          banner "SELESAI  alat build siap ($(tm))"
+          du -sh "$TOP/.repo" "$TOP"/prebuilts/* "$TOP"/build/* "$TOP"/external/* 2>/dev/null | sort -rh | head -n 8 || true
+          df -h / "$TOP" | tail -n 2
+          echo "::notice title=Alat build siap::$N proyek, $(tm)"
+
+      - name: Susun pohon dan produk
+        run: |
+          echo "Dilewati dari akar repo (bukan folder AOSP):"
+          for e in $(ls -A "$GITHUB_WORKSPACE"); do
+            case "$e" in
+              bionic|bootable|external|packages|system) ;;
+              *) echo "  $e" ;;
+            esac
+          done
+
+          for d in bionic bootable external system; do
+            if [ -d "$GITHUB_WORKSPACE/$d" ]; then
+              rsync -a --exclude=.git "$GITHUB_WORKSPACE/$d" "$TOP/"
+            fi
+          done
+
+          for extra_ext in libchrome e2fsprogs fec lz4 lzma xz zstd sqlite pcre gwp_asan scudo arm-optimized-routines squashfs-tools; do
+            if [ -d "$GITHUB_WORKSPACE/external/$extra_ext" ]; then
+              mkdir -p "$TOP/external/$extra_ext"
+              rsync -a --exclude=.git "$GITHUB_WORKSPACE/external/$extra_ext/" "$TOP/external/$extra_ext/"
+              echo "external: disalin utuh $extra_ext"
+            else
+              echo "external: folder $extra_ext tidak ditemukan di repo (memakai versi manifest jika ada)"
+            fi
+          done
+
+          if [ -d "$TOP/external/e2fsprogs/lib/uuid" ]; then
+            if [ ! -f "$TOP/external/e2fsprogs/lib/uuid/config.h" ]; then
+              if [ -f "$TOP/external/e2fsprogs/lib/config.h" ]; then
+                cp "$TOP/external/e2fsprogs/lib/config.h" "$TOP/external/e2fsprogs/lib/uuid/config.h"
+                echo "e2fsprogs: menyalin lib/config.h ke lib/uuid/config.h"
+              elif [ -f "$TOP/external/e2fsprogs/util/android_config.h" ]; then
+                cp "$TOP/external/e2fsprogs/util/android_config.h" "$TOP/external/e2fsprogs/lib/uuid/config.h"
+                echo "e2fsprogs: menyalin util/android_config.h ke lib/uuid/config.h"
+              fi
+            fi
+
+            mkdir -p "$TOP/external/e2fsprogs/lib/uuid/uuid"
+            if [ -f "$TOP/external/e2fsprogs/lib/uuid/uuid.h" ]; then
+              cp "$TOP/external/e2fsprogs/lib/uuid/uuid.h" "$TOP/external/e2fsprogs/lib/uuid/uuid/uuid.h"
+              echo "e2fsprogs: menyalin lib/uuid/uuid.h ke lib/uuid/uuid/uuid.h"
+            elif [ -f "$TOP/external/e2fsprogs/lib/uuid/uuid.h.in" ]; then
+              cp "$TOP/external/e2fsprogs/lib/uuid/uuid.h.in" "$TOP/external/e2fsprogs/lib/uuid/uuid/uuid.h"
+              echo "e2fsprogs: menyalin lib/uuid/uuid.h.in ke lib/uuid/uuid/uuid.h"
+            fi
+          fi
+
+          if [ -d "$TOP/external/pcre" ]; then
+            mkdir -p "$TOP/external/pcre/src"
+            if [ ! -f "$TOP/external/pcre/src/pcre2_chartables.c" ]; then
+              DIST_CHART=$(find "$TOP/external/pcre" -name "pcre2_chartables.c*" ! -name "*.c" 2>/dev/null | head -n 1)
+              if [ -n "$DIST_CHART" ]; then
+                cp "$DIST_CHART" "$TOP/external/pcre/src/pcre2_chartables.c"
+                echo "pcre: menyalin $DIST_CHART ke external/pcre/src/pcre2_chartables.c"
+              fi
+            fi
+            cat > "$TOP/external/pcre/src/config.h" <<'EOF'
+          #ifndef PCRE2_CONFIG_H_GENERATED
+          #define PCRE2_CONFIG_H_GENERATED
+          #define PCRE2_CODE_UNIT_WIDTH 8
+          #define SUPPORT_PCRE2_8 1
+          #define BSR_ANYCRLF 0
+          #define NEWLINE_DEFAULT 2
+          #define LINK_SIZE 2
+          #define HEAP_LIMIT 20000000
+          #define MATCH_LIMIT 10000000
+          #define MATCH_LIMIT_DEPTH MATCH_LIMIT
+          #define MAX_VARLOOKBEHIND 255
+          #define PARENS_NEST_LIMIT 250
+          #define MAX_NAME_SIZE 32767
+          #define MAX_NAME_COUNT 10000
+          #define PCRE2_STATIC 1
+          #define PCRE2_EXP_DECL
+          #define PCRE2_EXP_DEFN
+          #ifndef PCRE2_EXPORT
+          #define PCRE2_EXPORT
+          #endif
+          #endif
+          EOF
+            echo "pcre: menulis config.h lengkap dengan makro MAX_NAME_* dan PCRE2_EXPORT"
+          fi
+
+          for n in libavf_cc_flags avf_build_flags_cc; do
+            F=$(grep -rl --include="Android.bp" "name: \"$n\"" "$GITHUB_WORKSPACE/packages" 2>/dev/null | head -n 1)
+            if [ -n "$F" ]; then
+              R=$(dirname "${F#$GITHUB_WORKSPACE/}")
+              mkdir -p "$TOP/$R"
+              rsync -a --exclude=.git "$GITHUB_WORKSPACE/$R/" "$TOP/$R/"
+              echo "packages: disalin $R (modul $n)"
+            else
+              echo "packages: modul $n tidak ditemukan"
+            fi
+          done
+
+          python3 - <<'PY'
+          import os, re
+          p = os.path.join(os.environ["TOP"], "build/soong/aconfig/Android.bp")
+          if os.path.exists(p):
+              t = open(p).read()
+              n, c = re.subn(r'(?ms)^all_aconfig_declarations \{\n.*?^\}[ \t]*\n?', '// modul dibuang oleh workflow (butuh frameworks/base dan prebuilts/sdk)\n', t)
+              open(p, "w").write(n)
+              print("aconfig: blok all_aconfig_declarations dibuang: %d" % c)
+          PY
+
+          python3 - <<'PY'
+          import os
+          top = os.environ["TOP"]
+          ext_dir = os.path.join(top, "external")
+          keep_prefixes = (
+              "external/arm-optimized-routines",
+              "external/avb",
+              "external/boringssl",
+              "external/brotli",
+              "external/compiler-rt",
+              "external/e2fsprogs",
+              "external/fec",
+              "external/fmtlib",
+              "external/go-cmp",
+              "external/golang-protobuf",
+              "external/gwp_asan",
+              "external/libcap",
+              "external/libchrome",
+              "external/libcxx",
+              "external/libcxxabi",
+              "external/libunwind",
+              "external/llvm-libc",
+              "external/lz4",
+              "external/lzma",
+              "external/pcre",
+              "external/protobuf",
+              "external/scudo",
+              "external/selinux",
+              "external/sqlite",
+              "external/squashfs-tools",
+              "external/starlark-go",
+              "external/xz",
+              "external/zlib",
+              "external/zstd",
+          )
+          rm_ext = 0
+          if os.path.isdir(ext_dir):
+              for d, ds, fs in os.walk(ext_dir):
+                  rel = os.path.relpath(d, top)
+                  if rel == "external":
+                      continue
+                  if any(rel == kp or rel.startswith(kp + "/") for kp in keep_prefixes):
+                      continue
+                  for f in fs:
+                      if f in ("Android.bp", "Android.mk"):
+                          os.remove(os.path.join(d, f))
+                          rm_ext += 1
+          print("external: Android.bp/mk dibuang pada modul luar daftar: %d" % rm_ext)
+          PY
+
+          python3 - <<'PY'
+          import os, re
+          top = os.environ["TOP"]
+          pkg_dir = os.path.join(top, "packages")
+          if os.path.isdir(pkg_dir):
+              need = ("libavf_cc_flags", "avf_build_flags_cc")
+              keep = set()
+              for d, ds, fs in os.walk(pkg_dir):
+                  if "Android.bp" in fs:
+                      t = open(os.path.join(d, "Android.bp"), errors="ignore").read()
+                      if any(re.search(r'name:\s*"%s"' % n, t) for n in need):
+                          keep.add(d)
+              rm = 0
+              for d, ds, fs in os.walk(pkg_dir):
+                  for f in fs:
+                      if f in ("Android.bp", "Android.mk") and d not in keep:
+                          os.remove(os.path.join(d, f))
+                          rm += 1
+              print("packages: dipertahankan %d folder, Android.bp/mk dibuang %d" % (len(keep), rm))
+              for k in sorted(keep):
+                  print("  " + os.path.relpath(k, top))
+          PY
+
+          python3 - <<'PY'
+          import os, re
+          top = os.environ["TOP"]
+          p = os.path.join(top, "bionic/libc/Android.bp")
+          t = open(p).read()
+
+          nama = set(["__icu4x_bionic_is_lowercase", "__icu4x_bionic_is_white_space"])
+          for d, ds, fs in os.walk(os.path.join(top, "bionic")):
+              for f in fs:
+                  if f.endswith((".c", ".cc", ".cpp", ".h", ".S")):
+                      try:
+                          s = open(os.path.join(d, f), errors="ignore").read()
+                      except OSError:
+                          continue
+                      nama.update(re.findall(r'\b__icu4x_bionic_\w+', s))
+          nama = sorted(nama)
+          print("icu4x: simbol yang dirujuk bionic: %d" % len(nama))
+          for n in nama:
+              print("  " + n)
+
+          corpo = {
+              "is_lowercase": "return (c >= 'a' && c <= 'z') || (c >= 0xDF && c <= 0xFF && c != 0xF7);",
+              "is_uppercase": "return (c >= 'A' && c <= 'Z') || (c >= 0xC0 && c <= 0xDE && c != 0xD7);",
+              "is_alphabetic": "return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= 0xC0 && c <= 0x24F && c != 0xD7 && c != 0xF7);",
+              "is_white_space": "return (c >= 9 && c <= 13) || c == 32 || c == 0x85 || c == 0xA0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200A) || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000;",
+              "to_lower": "return (c >= 'A' && c <= 'Z') ? c + 32 : c;",
+              "to_upper": "return (c >= 'a' && c <= 'z') ? c - 32 : c;",
+          }
+          c_lines = [
+              "/* dibuat oleh workflow: pengganti libicu4x_bionic (tanpa Rust) */",
+              "typedef unsigned int u32;",
+              "",
+          ]
+          for n in nama:
+              akhir = n[len("__icu4x_bionic_"):]
+              isi = corpo.get(akhir, "(void)c; return 0;")
+              c_lines.append('__attribute__((visibility("default"))) u32 %s(u32 c) { %s }' % (n, isi))
+          open(os.path.join(top, "bionic/libc/icu4x_bionic_stub.c"), "w").write("\n".join(c_lines) + "\n")
+
+          k = t.find('name: "libicu4x_bionic"')
+          s = t.rfind("rust_ffi_static {", 0, k) if k != -1 else -1
+          if s == -1:
+              print("icu4x: blok rust libicu4x_bionic tidak ditemukan")
+          else:
+              depth = 0
+              e = s
+              while e < len(t):
+                  if t[e] == "{":
+                      depth += 1
+                  elif t[e] == "}":
+                      depth -= 1
+                      if depth == 0:
+                          e += 1
+                          break
+                  e += 1
+              stub = ('cc_library_static {\n    name: "libicu4x_bionic",\n    srcs: ["icu4x_bionic_stub.c"],\n    stl: "none",\n    system_shared_libs: [],\n    host_supported: true,\n    vendor_available: true,\n    product_available: true,\n    ramdisk_available: true,\n    vendor_ramdisk_available: true,\n    recovery_available: true,\n    native_bridge_supported: true,\n    visibility: ["//visibility:public"],\n}')
+              open(p, "w").write(t[:s] + stub + t[e:])
+              print("icu4x: libicu4x_bionic diganti stub C dengan %d fungsi (tanpa Rust)" % len(nama))
+          PY
+          rm -f "$TOP/bionic/apex/Android.bp"
+          find "$TOP/bionic/tests" "$TOP/bionic/benchmarks" -name "Android.bp" -delete 2>/dev/null || true
+          echo "bionic: Android.bp pada apex/tests/benchmarks dibuang di salinan runner"
+
+          python3 - <<'PY'
+          import os, re
+          top = os.environ["TOP"]
+
+          def remove_top_level_blocks(text, target_tokens):
+              out = []
+              i = 0
+              n = len(text)
+              while i < n:
+                  m = re.search(r'(?m)^[a-zA-Z0-9_]+\s*\{', text[i:])
+                  if not m:
+                      out.append(text[i:])
+                      break
+                  start = i + m.start()
+                  brace_start = i + m.end() - 1
+                  depth = 0
+                  j = brace_start
+                  while j < n:
+                      if text[j] == '{':
+                          depth += 1
+                      elif text[j] == '}':
+                          depth -= 1
+                          if depth == 0:
+                              j += 1
+                              break
+                      j += 1
+                  block = text[start:j]
+                  if any(tok in block for tok in target_tokens):
+                      out.append(text[i:start])
+                      while j < n and text[j] in ' \t\r\n':
+                          j += 1
+                      i = j
+                  else:
+                      out.append(text[i:j])
+                      i = j
+              return "".join(out)
+
+          def replace_stl_static_with_none(text):
+              return re.sub(r'(\bstl\s*:\s*)"libc\+\+_static"', r'\1"none"', text)
+
+          bionic_dir = os.path.join(top, "bionic")
+          missing_bionic_tokens = []
+          if not os.path.isdir(os.path.join(top, "external/gwp_asan")):
+              missing_bionic_tokens += ["gwp_asan_headers", "gwp_asan"]
+          if not os.path.isdir(os.path.join(top, "external/scudo")):
+              missing_bionic_tokens += ["libscudo"]
+          if not os.path.isdir(os.path.join(top, "external/arm-optimized-routines")):
+              missing_bionic_tokens += ["libarm-optimized-routines-math"]
+
+          changed_bionic = 0
+          if os.path.isdir(bionic_dir):
+              for d, ds, fs in os.walk(bionic_dir):
+                  for f in fs:
+                      if f.endswith(".bp"):
+                          p = os.path.join(d, f)
+                          txt = open(p, errors="ignore").read()
+                          new_txt = txt
+                          if missing_bionic_tokens:
+                              new_txt = remove_top_level_blocks(new_txt, missing_bionic_tokens)
+                          new_txt = replace_stl_static_with_none(new_txt)
+                          if new_txt != txt:
+                              open(p, "w").write(new_txt)
+                              changed_bionic += 1
+          print("bionic: berkas .bp dibersihkan: %d" % changed_bionic)
+
+          libc_bp_check = os.path.join(top, "bionic/libc/Android.bp")
+          if os.path.isfile(libc_bp_check):
+              lines = open(libc_bp_check, errors="ignore").read().splitlines()
+              for idx, ln in enumerate(lines, 1):
+                  if 'name: "libc_library_defaults"' in ln or 'name: "libc"' in ln or 'name: "libicu4x_bionic"' in ln:
+                      print(f"== bionic/libc/Android.bp baris {idx} ==")
+                      for j in range(max(1, idx - 1), min(len(lines), idx + 8) + 1):
+                          print(f"  {j}: {lines[j - 1]}")
+
+          if not os.path.isdir(os.path.join(top, "external/squashfs-tools")):
+              sys_dir = os.path.join(top, "system")
+              sq_tokens = ["squashfs_tools", "libsquashfs_utils"]
+              changed_sys = 0
+              for d, ds, fs in os.walk(sys_dir):
+                  for f in fs:
+                      if f.endswith(".bp"):
+                          p = os.path.join(d, f)
+                          txt = open(p, errors="ignore").read()
+                          new_txt = remove_top_level_blocks(txt, sq_tokens)
+                          if new_txt != txt:
+                              open(p, "w").write(new_txt)
+                              changed_sys += 1
+              print("system: berkas .bp dibersihkan dari squashfs_tools: %d" % changed_sys)
+          PY
+
+          python3 - <<'PY'
+          import os, re
+          top = os.environ["TOP"]
+          sq_dir = os.path.join(top, "external/sqlite")
+          if not os.path.isdir(sq_dir):
+              print("sqlite: folder external/sqlite tidak ada, dilewati")
+          elif os.path.isdir(os.path.join(top, "external/icu")):
+              print("sqlite: external/icu ada, tidak ada yang dipatch")
+          else:
+              pola = [
+                  r'"(?:libicu[\w+-]*|icu[\w-]*headers)"\s*,?',
+                  r'"[^"\n]*external/icu[^"\n]*"\s*,?',
+                  r'"-DSQLITE_ENABLE_ICU[^"\n]*"\s*,?',
+                  r'"[^"\n]*sqlite3_android\.cpp"\s*,?',
+              ]
+              changed = 0
+              for d, ds, fs in os.walk(sq_dir):
+                  for f in fs:
+                      if f.endswith(".bp"):
+                          p = os.path.join(d, f)
+                          txt = open(p, errors="ignore").read()
+                          new_txt = txt
+                          for x in pola:
+                              new_txt = re.sub(x, "", new_txt)
+                          if new_txt != txt:
+                              open(p, "w").write(new_txt)
+                              changed += 1
+              print("sqlite: referensi ICU dibuang dari %d berkas .bp (modul libsqlite dipertahankan)" % changed)
+
+              ada = False
+              for d, ds, fs in os.walk(sq_dir):
+                  for f in fs:
+                      if f.endswith(".bp"):
+                          p = os.path.join(d, f)
+                          t = open(p, errors="ignore").read()
+                          if re.search(r'name:\s*"libsqlite"', t):
+                              ada = True
+                              lines = t.splitlines()
+                              for idx, ln in enumerate(lines):
+                                  if re.search(r'name:\s*"libsqlite"', ln):
+                                      print("== %s baris %d ==" % (os.path.relpath(p, top), idx + 1))
+                                      for j in range(max(0, idx - 2), min(len(lines), idx + 40)):
+                                          print("  %d: %s" % (j + 1, lines[j]))
+              if not ada:
+                  src = os.path.join(sq_dir, "dist/sqlite3.c")
+                  if os.path.isfile(src):
+                      stub = (
+                          '\ncc_library {\n'
+                          '    name: "libsqlite",\n'
+                          '    host_supported: true,\n'
+                          '    srcs: ["dist/sqlite3.c"],\n'
+                          '    export_include_dirs: ["dist"],\n'
+                          '    cflags: [\n'
+                          '        "-DSQLITE_THREADSAFE=1",\n'
+                          '        "-DSQLITE_OMIT_LOAD_EXTENSION",\n'
+                          '        "-Wno-unused-parameter",\n'
+                          '        "-Wno-implicit-fallthrough",\n'
+                          '        "-Wno-deprecated-declarations",\n'
+                          '    ],\n'
+                          '    visibility: ["//visibility:public"],\n'
+                          '}\n'
+                      )
+                      bp = os.path.join(sq_dir, "Android.bp")
+                      with open(bp, "a") as fh:
+                          fh.write(stub)
+                      print("sqlite: libsqlite tidak terdefinisi, stub dari dist/sqlite3.c ditambahkan ke external/sqlite/Android.bp")
+                  else:
+                      print("sqlite: PERINGATAN libsqlite tidak terdefinisi dan dist/sqlite3.c tidak ada")
+          PY
+
+          if [ -d "$TOP/external/fec" ]; then
+            FEC_RS=$(grep -c '"libfec_rs",' "$TOP/system/core/init/Android.bp" || true)
+            sed -i 's/"libfec_rs",/"libfec",/g' "$TOP/system/core/init/Android.bp"
+            echo "init/Android.bp: referensi libfec_rs diganti ke libfec di salinan runner: $FEC_RS"
+          fi
+
+          UNW=$(grep -c '"libunwindstack_no_dex",' "$TOP/system/core/init/Android.bp" || true)
+          sed -i '/"libunwindstack_no_dex",/d' "$TOP/system/core/init/Android.bp"
+          echo "init/Android.bp: baris libunwindstack_no_dex dibuang di salinan runner: $UNW (init asli tidak membawa unwinder)"
+
+          if [ -f "$GITHUB_WORKSPACE/rujukan/patch_reboot_utils.py" ]; then
+            python3 "$GITHUB_WORKSPACE/rujukan/patch_reboot_utils.py" "$TOP/system/core/init/reboot_utils.cpp"
+          else
+            echo "rujukan/patch_reboot_utils.py tidak ada di repo ini, dilewati"
+          fi
+
+          D="$TOP/device/initbuild/init_min"
+          mkdir -p "$D"
+          cat > "$D/AndroidProducts.mk" <<'EOF'
+          PRODUCT_MAKEFILES := $(LOCAL_DIR)/init_min.mk
+          COMMON_LUNCH_CHOICES := init_min-aosp_current-user
+          EOF
+          cat > "$D/init_min.mk" <<'EOF'
+          PRODUCT_NAME := init_min
+          PRODUCT_DEVICE := init_min
+          PRODUCT_BRAND := Android
+          PRODUCT_MODEL := init_min
+          PRODUCT_MANUFACTURER := initbuild
+          EOF
+          cat > "$D/BoardConfig.mk" <<'EOF'
+          TARGET_ARCH := arm64
+          TARGET_ARCH_VARIANT := armv8-a
+          TARGET_CPU_ABI := arm64-v8a
+          TARGET_CPU_VARIANT := generic
+          TARGET_NO_BOOTLOADER := true
+          TARGET_NO_KERNEL := true
+          TARGET_CPU_SMP := true
+          TARGET_SUPPORTS_64_BIT_APPS := true
+          EOF
+
+      - name: Diagnosa makefile yang kurang
+        run: |
+          cd "$TOP"
+          python3 - <<'PY'
+          import os, re
+          top = os.environ["TOP"]
+          mods = {}
+          for d, ds, fs in os.walk(top):
+              ds[:] = [x for x in ds if x not in (".git", ".repo", "out")]
+              if "Android.bp" in fs:
+                  p = os.path.join(d, "Android.bp")
+                  t = open(p, errors="ignore").read()
+                  for m in re.finditer(r'(?ms)^(\w+) \{\n(.*?)^\}', t):
+                      n = re.search(r'^\s*name:\s*"([^"]+)"', m.group(2), re.M)
+                      if n:
+                          mods.setdefault(n.group(1), []).append((m.group(1), os.path.relpath(p, top), m.group(2), t[:m.start()].count("\n") + 1))
+          def defs(b):
+              d = re.search(r'(?ms)^\s{4}defaults:\s*\[(.*?)\]', b)
+              return re.findall(r'"([^"]+)"', d.group(1)) if d else []
+          def stl(b):
+              return re.findall(r'(?m)^\s*stl:\s*"([^"]*)"', b)
+          def walk(n, depth, seen):
+              if n in seen:
+                  return
+              seen.add(n)
+              if n not in mods:
+                  print("  " * depth + n + "  [TIDAK ADA di pohon runner]")
+                  return
+              typ, p, b, ln = mods[n][0]
+              print("  " * depth + "%s  [%s %s:%d] stl=%s" % (n, typ, p, ln, stl(b) or "-"))
+              for d2 in defs(b):
+                  walk(d2, depth + 1, seen)
+          print("=== Rantai defaults modul libc di pohon runner (setelah semua patch) ===")
+          walk("libc", 0, set())
+          print("=== Modul yang harus ada di pohon runner ===")
+          for n in ("libsqlite", "libicu4x_bionic"):
+              if n in mods:
+                  for typ, p, b, ln in mods[n]:
+                      print("  %s  [%s %s:%d]" % (n, typ, p, ln))
+              else:
+                  print("  %s  [TIDAK ADA di pohon runner]" % n)
+          PY
+          python3 - <<'PY'
+          import os, subprocess, xml.etree.ElementTree as ET
+          top = os.environ["TOP"]
+          paths = [p.get('path') or p.get('name') for p in ET.parse(os.path.join(top, '.repo/manifests/default.xml')).getroot().iter('project') if (p.get('path') or p.get('name'))]
+          pola = r'(toolchain|art|tools|frameworks|libcore|development|hardware|external|system|bionic|packages|bootable|device|vendor|test|cts|pdk|sdk|prebuilts|platform_testing|libnativehelper)/[A-Za-z0-9_./+-]*\.mk'
+          out = subprocess.run(["grep", "-rhoE", pola, os.path.join(top, "build/make")], capture_output=True, text=True).stdout.split()
+          missing = sorted(set(f for f in out if not os.path.exists(os.path.join(top, f))))
+          proj = {}
+          for f in missing:
+              best = max((p for p in paths if f.startswith(p + "/")), key=len, default="(tidak ada proyek manifest)")
+              proj.setdefault(best, []).append(f)
+          print("=== Makefile dirujuk build/make tapi belum ada: %d file, %d proyek ===" % (len(missing), len(proj)))
+          for p, fs in sorted(proj.items()):
+              print("  %s  <-  %s%s" % (p, fs[0], " (+%d)" % (len(fs) - 1) if len(fs) > 1 else ""))
+          PY
+
+      - name: Build init_first_stage
+        run: |
+          cd "$TOP"
+          echo "::group::Release yang tersedia"; ls build/release/release_configs 2>&1 | head -n 40; echo "::endgroup::"
+          export ALLOW_MISSING_DEPENDENCIES=true
+          export GOMAXPROCS=2
+          export NINJA_ARGS="-j2 -k 0"
+          set +e
+          set +o pipefail
+          source build/envsetup.sh
+          lunch "init_min-${RELEASE}-${VARIAN}"
+          ( m --soong-only init_first_stage > /tmp/build.log 2>&1; echo $? > /tmp/rc ) &
+          PID=$!
+          while kill -0 $PID 2>/dev/null; do
+            sleep 120
+            echo "$(date +%T) $(tail -n 1 /tmp/build.log | tr '\r' '\n' | tail -n 1 | cut -c1-140)"
+          done
+          wait $PID || true
+          RC=$(cat /tmp/rc)
+          if [ "$RC" != 0 ]; then
+            echo "=== SEMUA BARIS FAILED (total $(grep -c '^FAILED:' /tmp/build.log)) ==="
+            grep '^FAILED:' /tmp/build.log | cut -c1-200 | head -n 40
+            echo "(kegagalan alat host: $(grep -c '^FAILED:.*linux_glibc' /tmp/build.log))"
+            echo "=== DEPENDENSI YANG KURANG ==="
+            grep -oE 'module [A-Za-z0-9_.+-]+ missing dependencies: [A-Za-z0-9_.+, -]+' /tmp/build.log | sort -u | head -n 40
+            echo "=== ERROR KOMPILASI ATAU LINK (dengan konteks) ==="
+            grep -E -A3 'fatal error|error:|undefined reference|undefined symbol' /tmp/build.log | cut -c1-260 | head -n 120
+            echo "=== 30 baris terakhir ==="
+            tail -n 30 /tmp/build.log | cut -c1-200
+          fi
+          if [ "$RC" != 0 ]; then
+            echo "::error title=Build gagal (exit $RC)::m --soong-only init_first_stage keluar dengan kode $RC"
+            if find out -path "*init_first_stage*" -type f -name init -size +1M 2>/dev/null | grep -q .; then
+              echo "::warning title=Ada kegagalan lain, tapi init sudah terbentuk::lanjut ke Periksa hasil"
+            else
+              exit "$RC"
+            fi
+          fi
+
+      - name: Periksa hasil
+        id: cek
+        run: |
+          cd "$TOP"
+          export LC_ALL=C
+          echo "ada=0" >> "$GITHUB_OUTPUT"
+          C=$(find out -type f -name init -size +1M 2>/dev/null)
+          if [ -z "$C" ]; then
+            echo "::error title=Tidak ada binary init::build selesai tapi file init tidak ditemukan"
+            exit 1
+          fi
+
+          ANY=""
+          PILIH=""
+          echo "Kandidat (path | ukuran | arsitektur | INTERP NEEDED symtab):"
+          for f in $C; do
+            I=$(readelf -l "$f" 2>/dev/null | grep -c INTERP) || true
+            N=$(readelf -d "$f" 2>/dev/null | grep -c NEEDED) || true
+            S=$(readelf -S "$f" 2>/dev/null | grep -c '\.symtab') || true
+            echo "$f | $(stat -c%s "$f") | $(readelf -h "$f" 2>/dev/null | grep -m1 Machine | sed 's/ *Machine: *//') | INTERP=$I NEEDED=$N symtab=$S"
+            if [ "$I$N" = "00" ]; then
+              [ -z "$ANY" ] && ANY="$f"
+              [ "$S" = 0 ] && [ -z "$PILIH" ] && PILIH="$f"
+            fi
+          done
+
+          PILIH="${PILIH:-$ANY}"
+          if [ -z "$PILIH" ]; then
+            echo "::error title=Hasil tidak statis::semua kandidat punya INTERP atau NEEDED"
+            exit 1
+          fi
+
+          echo "Dipilih: $PILIH"
+          echo "pilihan=$PILIH" >> "$GITHUB_OUTPUT"
+          B=$(sha256sum "$PILIH" | cut -d' ' -f1)
+          echo "baru: $(stat -c%s "$PILIH") byte, sha256 $B"
+          echo "asli: 2523864 byte, sha256 a4400f3de64c620d542425c57767a679d73f12b7b6b6111529fe5926fe6d7120"
+
+          ASLI="bionic/libc/async_safe bionic/libc/bionic external/avb/libavb external/boringssl/src/crypto external/boringssl/src/crypto/fipsmodule/bn external/boringssl/src/crypto/fipsmodule/digest external/boringssl/src/crypto/fipsmodule/rsa external/protobuf/src/google/protobuf external/protobuf/src/google/protobuf/io external/protobuf/src/google/protobuf/stubs external/scudo/standalone system/core/fs_mgr system/core/fs_mgr/libdm system/core/fs_mgr/libfiemap system/core/fs_mgr/libfs_avb system/core/fs_mgr/liblp system/core/fs_mgr/libsnapshot system/core/init system/core/libmodprobe system/extras/libfscrypt system/libbase"
+          printf '%s\n' $ASLI | sort -u > /tmp/asli.txt
+          strings -n 6 "$PILIH" | grep -oE '(system|external|bionic|frameworks|hardware)/[A-Za-z0-9_./+-]+\.(cpp|cc|c)' | sed 's#/[^/]*$##' | sort -u > /tmp/baru.txt || true
+          echo "Direktori sumber hanya di init asli (v12):"; comm -23 /tmp/asli.txt /tmp/baru.txt | head -n 30
+          echo "Direktori sumber hanya di init baru (v16):"; comm -13 /tmp/asli.txt /tmp/baru.txt | head -n 30
+
+          if [ -s "$GITHUB_WORKSPACE/rujukan/simbol_asli.txt" ]; then
+            if objcopy --dump-section .gnu_debugdata=/tmp/dbg.xz "$PILIH" /tmp/dbg.tmp 2>/dev/null && xz -dc /tmp/dbg.xz > /tmp/dbg.elf 2>/dev/null; then
+              nm /tmp/dbg.elf 2>/dev/null | awk '{print $NF}' | grep -v '^\$' | sort -u > /tmp/sim_baru.txt || true
+              grep -v '^\$' "$GITHUB_WORKSPACE/rujukan/simbol_asli.txt" | sort -u > /tmp/sim_asli.txt || true
+              echo "=== SIMBOL (tabel mini .gnu_debugdata) ==="
+              echo "asli $(wc -l < /tmp/sim_asli.txt), baru $(wc -l < /tmp/sim_baru.txt), sama $(comm -12 /tmp/sim_asli.txt /tmp/sim_baru.txt | wc -l)"
+              echo "Hanya di init asli (maks 40):"; comm -23 /tmp/sim_asli.txt /tmp/sim_baru.txt | head -n 40
+              echo "Hanya di init baru (maks 40):"; comm -13 /tmp/sim_asli.txt /tmp/sim_baru.txt | head -n 40
+            else
+              echo "::warning title=Simbol::init baru tidak punya .gnu_debugdata, perbandingan simbol dilewati"
+            fi
+          fi
+
+          NJ=$(ls out/combined-*.ninja out/soong/build.*.ninja 2>/dev/null | head -n 1)
+          if [ -n "$NJ" ]; then
+            prebuilts/build-tools/linux-x86/bin/ninja -f "$NJ" -t inputs "$PILIH" 2>/dev/null | sort -u > /tmp/inputs.txt || true
+          else
+            : > /tmp/inputs.txt
+          fi
+
+          if [ ! -s /tmp/inputs.txt ]; then
+            echo "::warning title=Daftar masukan kosong::ninja -t inputs tidak menghasilkan apa pun untuk $PILIH"
+          fi
+
+          grep -E '\.(c|cc|cpp|cxx|S|s|rs|proto)$' /tmp/inputs.txt | grep -v '^out/' | sed 's#^\./##' | sort -u > /tmp/src.txt || true
+          : > /tmp/src_repo.txt; : > /tmp/src_alat.txt
+          while IFS= read -r s; do
+            if [ -e "$GITHUB_WORKSPACE/$s" ]; then echo "$s" >> /tmp/src_repo.txt; else echo "$s" >> /tmp/src_alat.txt; fi
+          done < /tmp/src.txt
+
+          echo "=== SUMBER YANG DIKOMPILASI KE init ==="
+          echo "Total $(wc -l < /tmp/src.txt) berkas: dari repo kamu $(wc -l < /tmp/src_repo.txt), dari alat build $(wc -l < /tmp/src_alat.txt)"
+          echo "Ringkasan per proyek (sumber dari repo kamu):"
+          awk -F/ '{print $1"/"$2}' /tmp/src_repo.txt | sort | uniq -c | sort -rn | awk '{printf "%6d  %s\n", $1, $2}'
+          echo "::group::Sumber dari repo kamu, per folder (jumlah berkas)"
+          sed 's#/[^/]*$##' /tmp/src_repo.txt | sort | uniq -c | sort -k2 | awk '{printf "%5d  %s\n", $1, $2}'
+          echo "::endgroup::"
+          echo "::group::Sumber dari alat build (bukan repo kamu), per folder"
+          sed 's#/[^/]*$##' /tmp/src_alat.txt | sort | uniq -c | sort -k2 | awk '{printf "%5d  %s\n", $1, $2}'
+          echo "::endgroup::"
+          echo "::group::Library statis yang masuk ke init"
+          if [ -n "$NJ" ]; then
+            prebuilts/build-tools/linux-x86/bin/ninja -f "$NJ" -t inputs "$PILIH" 2>/dev/null | grep -E '\.a$' | sed 's#.*\.intermediates/##' | sort -u || true
+          fi
+          echo "::endgroup::"
+
+          {
+            echo "### Hasil build init"
+            echo "| | asli (v12) | baru (v16) |"
+            echo "|---|---|---|"
+            echo "| ukuran | 2523864 | $(stat -c%s "$PILIH") |"
+            echo "| sha256 | a4400f3d... | ${B:0:8}... |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          mkdir -p /home/runner/init-hasil
+          cp "$PILIH" /home/runner/init-hasil/init
+          echo "ada=1" >> "$GITHUB_OUTPUT"
+
+      - name: Daftar isi repo yang terpakai
+        if: always() && env.CETAK_DAFTAR != 'tidak'
+        run: |
+          rm -f /tmp/terpakai.txt
+          if [ -f "$GITHUB_WORKSPACE/rujukan/daftar_terpakai.sh" ]; then
+            bash "$GITHUB_WORKSPACE/rujukan/daftar_terpakai.sh" || true
+          fi
+
+          # Fallback otomatis jika rujukan/daftar_terpakai.sh tidak ada di repo baru
+          if [ ! -s /tmp/terpakai.txt ] && [ -s /tmp/inputs.txt ]; then
+            sed 's#^\./##' /tmp/inputs.txt | grep -v '^out/' | while IFS= read -r f; do
+              [ -f "$GITHUB_WORKSPACE/$f" ] && echo "$f"
+            done | sort -u > /tmp/terpakai.txt
+          fi
+
+          mkdir -p /home/runner/daftar-repo
+          if [ -s /tmp/terpakai.txt ]; then
+            cp /tmp/terpakai.txt /home/runner/daftar-repo/terpakai.txt
+            cd "$GITHUB_WORKSPACE"
+            git ls-files \
+              | grep -v '^\.github/' \
+              | grep -v '^rujukan/' \
+              | grep -vxFf /tmp/terpakai.txt > /home/runner/daftar-repo/tidak_terpakai.txt || true
+            echo "terpakai      : $(wc -l < /home/runner/daftar-repo/terpakai.txt) berkas"
+            echo "tidak terpakai: $(wc -l < /home/runner/daftar-repo/tidak_terpakai.txt) berkas"
+
+            if [ "$CETAK_DAFTAR" = "log_dan_artifact" ]; then
+              echo "::group::Daftar file repo yang terpakai (terpakai.txt)"
+              cat /home/runner/daftar-repo/terpakai.txt
+              echo "::endgroup::"
+            fi
+          else
+            echo "::warning title=Daftar repo::/tmp/terpakai.txt kosong, artifact daftar-repo tidak berisi daftar"
+            echo "daftar tidak terbentuk (build belum sampai tahap link?)" > /home/runner/daftar-repo/KOSONG.txt
+          fi
+          ls -la /home/runner/daftar-repo
+
+      - uses: actions/upload-artifact@v4
+        if: always() && env.CETAK_DAFTAR != 'tidak'
+        with:
+          name: daftar-repo
+          path: /home/runner/daftar-repo
+          if-no-files-found: warn
+
+      - uses: actions/upload-artifact@v4
+        if: steps.cek.outputs.ada == '1'
+        with:
+          name: init-hasil
+          path: /home/runner/init-hasil/init
