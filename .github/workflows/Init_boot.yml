@@ -40,6 +40,7 @@ jobs:
 
       - name: Cek susunan repo
         run: |
+          set -euo pipefail
           echo "Entri di akar repo:"
           ls -A
           if [ ! -f system/core/init/Android.bp ]; then
@@ -49,6 +50,7 @@ jobs:
 
       - name: Siapkan runner dan disk
         run: |
+          set -euo pipefail
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/share/swift /usr/local/share/boost /opt/az /usr/share/miniconda || true
           docker system prune -af > /dev/null 2>&1 || true
           sudo apt-get clean
@@ -94,6 +96,7 @@ jobs:
 
       - name: Ambil alat build
         run: |
+          set -euo pipefail
           T0=$(date +%s)
           tm() { local s=$(( $(date +%s) - T0 )); printf '%02d:%02d' $((s/60)) $((s%60)); }
           banner() { echo; echo "=============================================="; echo "  $1"; echo "=============================================="; }
@@ -181,6 +184,7 @@ jobs:
 
       - name: Susun pohon dan produk
         run: |
+          set -euo pipefail
           echo "Dilewati dari akar repo (bukan folder AOSP):"
           for e in $(ls -A "$GITHUB_WORKSPACE"); do
             case "$e" in
@@ -229,7 +233,7 @@ jobs:
           if [ -d "$TOP/external/pcre" ]; then
             mkdir -p "$TOP/external/pcre/src"
             if [ ! -f "$TOP/external/pcre/src/pcre2_chartables.c" ]; then
-              DIST_CHART=$(find "$TOP/external/pcre" -name "pcre2_chartables.c*" ! -name "*.c" 2>/dev/null | head -n 1)
+              DIST_CHART=$(find "$TOP/external/pcre" -name "pcre2_chartables.c*" ! -name "*.c" 2>/dev/null | head -n 1 || true)
               if [ -n "$DIST_CHART" ]; then
                 cp "$DIST_CHART" "$TOP/external/pcre/src/pcre2_chartables.c"
                 echo "pcre: menyalin $DIST_CHART ke external/pcre/src/pcre2_chartables.c"
@@ -261,26 +265,32 @@ jobs:
             echo "pcre: menulis config.h lengkap dengan makro MAX_NAME_* dan PCRE2_EXPORT"
           fi
 
-          for n in libavf_cc_flags avf_build_flags_cc; do
-            F=$(grep -rl --include="Android.bp" "name: \"$n\"" "$GITHUB_WORKSPACE/packages" 2>/dev/null | head -n 1)
-            if [ -n "$F" ]; then
-              R=$(dirname "${F#$GITHUB_WORKSPACE/}")
-              mkdir -p "$TOP/$R"
-              rsync -a --exclude=.git "$GITHUB_WORKSPACE/$R/" "$TOP/$R/"
-              echo "packages: disalin $R (modul $n)"
-            else
-              echo "packages: modul $n tidak ditemukan"
-            fi
-          done
+          if [ -d "$GITHUB_WORKSPACE/packages" ]; then
+            for n in libavf_cc_flags avf_build_flags_cc; do
+              F=$(grep -rl --include="Android.bp" "name: \"$n\"" "$GITHUB_WORKSPACE/packages" 2>/dev/null | head -n 1 || true)
+              if [ -n "$F" ]; then
+                R=$(dirname "${F#$GITHUB_WORKSPACE/}")
+                mkdir -p "$TOP/$R"
+                rsync -a --exclude=.git "$GITHUB_WORKSPACE/$R/" "$TOP/$R/"
+                echo "packages: disalin $R (modul $n)"
+              else
+                echo "packages: modul $n tidak ditemukan"
+              fi
+            done
+          else
+            echo "packages: folder $GITHUB_WORKSPACE/packages tidak ditemukan, dilewati"
+          fi
 
           python3 - <<'PY'
           import os, re
           p = os.path.join(os.environ["TOP"], "build/soong/aconfig/Android.bp")
           if os.path.exists(p):
-              t = open(p).read()
+              t = open(p, errors="ignore").read()
               n, c = re.subn(r'(?ms)^all_aconfig_declarations \{\n.*?^\}[ \t]*\n?', '// modul dibuang oleh workflow (butuh frameworks/base dan prebuilts/sdk)\n', t)
               open(p, "w").write(n)
               print("aconfig: blok all_aconfig_declarations dibuang: %d" % c)
+          else:
+              print("aconfig: build/soong/aconfig/Android.bp tidak ada, dilewati")
           PY
 
           python3 - <<'PY'
@@ -354,67 +364,74 @@ jobs:
               print("packages: dipertahankan %d folder, Android.bp/mk dibuang %d" % (len(keep), rm))
               for k in sorted(keep):
                   print("  " + os.path.relpath(k, top))
+          else:
+              print("packages: folder tidak ada di $TOP, dilewati")
           PY
 
           python3 - <<'PY'
           import os, re
           top = os.environ["TOP"]
           p = os.path.join(top, "bionic/libc/Android.bp")
-          t = open(p).read()
-
-          nama = set(["__icu4x_bionic_is_lowercase", "__icu4x_bionic_is_white_space"])
-          for d, ds, fs in os.walk(os.path.join(top, "bionic")):
-              for f in fs:
-                  if f.endswith((".c", ".cc", ".cpp", ".h", ".S")):
-                      try:
-                          s = open(os.path.join(d, f), errors="ignore").read()
-                      except OSError:
-                          continue
-                      nama.update(re.findall(r'\b__icu4x_bionic_\w+', s))
-          nama = sorted(nama)
-          print("icu4x: simbol yang dirujuk bionic: %d" % len(nama))
-          for n in nama:
-              print("  " + n)
-
-          corpo = {
-              "is_lowercase": "return (c >= 'a' && c <= 'z') || (c >= 0xDF && c <= 0xFF && c != 0xF7);",
-              "is_uppercase": "return (c >= 'A' && c <= 'Z') || (c >= 0xC0 && c <= 0xDE && c != 0xD7);",
-              "is_alphabetic": "return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= 0xC0 && c <= 0x24F && c != 0xD7 && c != 0xF7);",
-              "is_white_space": "return (c >= 9 && c <= 13) || c == 32 || c == 0x85 || c == 0xA0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200A) || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000;",
-              "to_lower": "return (c >= 'A' && c <= 'Z') ? c + 32 : c;",
-              "to_upper": "return (c >= 'a' && c <= 'z') ? c - 32 : c;",
-          }
-          c_lines = [
-              "/* dibuat oleh workflow: pengganti libicu4x_bionic (tanpa Rust) */",
-              "typedef unsigned int u32;",
-              "",
-          ]
-          for n in nama:
-              akhir = n[len("__icu4x_bionic_"):]
-              isi = corpo.get(akhir, "(void)c; return 0;")
-              c_lines.append('__attribute__((visibility("default"))) u32 %s(u32 c) { %s }' % (n, isi))
-          open(os.path.join(top, "bionic/libc/icu4x_bionic_stub.c"), "w").write("\n".join(c_lines) + "\n")
-
-          k = t.find('name: "libicu4x_bionic"')
-          s = t.rfind("rust_ffi_static {", 0, k) if k != -1 else -1
-          if s == -1:
-              print("icu4x: blok rust libicu4x_bionic tidak ditemukan")
+          if not os.path.isfile(p):
+              print("icu4x: bionic/libc/Android.bp tidak ada, dilewati")
           else:
-              depth = 0
-              e = s
-              while e < len(t):
-                  if t[e] == "{":
-                      depth += 1
-                  elif t[e] == "}":
-                      depth -= 1
-                      if depth == 0:
-                          e += 1
-                          break
-                  e += 1
-              stub = ('cc_library_static {\n    name: "libicu4x_bionic",\n    srcs: ["icu4x_bionic_stub.c"],\n    stl: "none",\n    system_shared_libs: [],\n    host_supported: true,\n    vendor_available: true,\n    product_available: true,\n    ramdisk_available: true,\n    vendor_ramdisk_available: true,\n    recovery_available: true,\n    native_bridge_supported: true,\n    visibility: ["//visibility:public"],\n}')
-              open(p, "w").write(t[:s] + stub + t[e:])
-              print("icu4x: libicu4x_bionic diganti stub C dengan %d fungsi (tanpa Rust)" % len(nama))
+              t = open(p, errors="ignore").read()
+              nama = set(["__icu4x_bionic_is_lowercase", "__icu4x_bionic_is_white_space"])
+              bionic_root = os.path.join(top, "bionic")
+              if os.path.isdir(bionic_root):
+                  for d, ds, fs in os.walk(bionic_root):
+                      for f in fs:
+                          if f.endswith((".c", ".cc", ".cpp", ".h", ".S")):
+                              try:
+                                  s = open(os.path.join(d, f), errors="ignore").read()
+                              except OSError:
+                                  continue
+                              nama.update(re.findall(r'\b__icu4x_bionic_\w+', s))
+              nama = sorted(nama)
+              print("icu4x: simbol yang dirujuk bionic: %d" % len(nama))
+              for n in nama:
+                  print("  " + n)
+
+              corpo = {
+                  "is_lowercase": "return (c >= 'a' && c <= 'z') || (c >= 0xDF && c <= 0xFF && c != 0xF7);",
+                  "is_uppercase": "return (c >= 'A' && c <= 'Z') || (c >= 0xC0 && c <= 0xDE && c != 0xD7);",
+                  "is_alphabetic": "return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= 0xC0 && c <= 0x24F && c != 0xD7 && c != 0xF7);",
+                  "is_white_space": "return (c >= 9 && c <= 13) || c == 32 || c == 0x85 || c == 0xA0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200A) || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000;",
+                  "to_lower": "return (c >= 'A' && c <= 'Z') ? c + 32 : c;",
+                  "to_upper": "return (c >= 'a' && c <= 'z') ? c - 32 : c;",
+              }
+              c_lines = [
+                  "/* dibuat oleh workflow: pengganti libicu4x_bionic (tanpa Rust) */",
+                  "typedef unsigned int u32;",
+                  "",
+              ]
+              for n in nama:
+                  akhir = n[len("__icu4x_bionic_"):]
+                  isi = corpo.get(akhir, "(void)c; return 0;")
+                  c_lines.append('__attribute__((visibility("default"))) u32 %s(u32 c) { %s }' % (n, isi))
+              open(os.path.join(top, "bionic/libc/icu4x_bionic_stub.c"), "w").write("\n".join(c_lines) + "\n")
+
+              k = t.find('name: "libicu4x_bionic"')
+              s = t.rfind("rust_ffi_static {", 0, k) if k != -1 else -1
+              if s == -1:
+                  print("icu4x: blok rust libicu4x_bionic tidak ditemukan")
+              else:
+                  depth = 0
+                  e = s
+                  while e < len(t):
+                      if t[e] == "{":
+                          depth += 1
+                      elif t[e] == "}":
+                          depth -= 1
+                          if depth == 0:
+                              e += 1
+                              break
+                      e += 1
+                  stub = ('cc_library_static {\n    name: "libicu4x_bionic",\n    srcs: ["icu4x_bionic_stub.c"],\n    stl: "none",\n    system_shared_libs: [],\n    host_supported: true,\n    vendor_available: true,\n    product_available: true,\n    ramdisk_available: true,\n    vendor_ramdisk_available: true,\n    recovery_available: true,\n    native_bridge_supported: true,\n    visibility: ["//visibility:public"],\n}')
+                  open(p, "w").write(t[:s] + stub + t[e:])
+                  print("icu4x: libicu4x_bionic diganti stub C dengan %d fungsi (tanpa Rust)" % len(nama))
           PY
+
           rm -f "$TOP/bionic/apex/Android.bp"
           find "$TOP/bionic/tests" "$TOP/bionic/benchmarks" -name "Android.bp" -delete 2>/dev/null || true
           echo "bionic: Android.bp pada apex/tests/benchmarks dibuang di salinan runner"
@@ -493,8 +510,8 @@ jobs:
                       for j in range(max(1, idx - 1), min(len(lines), idx + 8) + 1):
                           print(f"  {j}: {lines[j - 1]}")
 
-          if not os.path.isdir(os.path.join(top, "external/squashfs-tools")):
-              sys_dir = os.path.join(top, "system")
+          sys_dir = os.path.join(top, "system")
+          if os.path.isdir(sys_dir) and not os.path.isdir(os.path.join(top, "external/squashfs-tools")):
               sq_tokens = ["squashfs_tools", "libsquashfs_utils"]
               changed_sys = 0
               for d, ds, fs in os.walk(sys_dir):
@@ -579,20 +596,22 @@ jobs:
                       print("sqlite: PERINGATAN libsqlite tidak terdefinisi dan dist/sqlite3.c tidak ada")
           PY
 
-          if [ -d "$TOP/external/fec" ]; then
+          if [ -d "$TOP/external/fec" ] && [ -f "$TOP/system/core/init/Android.bp" ]; then
             FEC_RS=$(grep -c '"libfec_rs",' "$TOP/system/core/init/Android.bp" || true)
             sed -i 's/"libfec_rs",/"libfec",/g' "$TOP/system/core/init/Android.bp"
             echo "init/Android.bp: referensi libfec_rs diganti ke libfec di salinan runner: $FEC_RS"
           fi
 
-          UNW=$(grep -c '"libunwindstack_no_dex",' "$TOP/system/core/init/Android.bp" || true)
-          sed -i '/"libunwindstack_no_dex",/d' "$TOP/system/core/init/Android.bp"
-          echo "init/Android.bp: baris libunwindstack_no_dex dibuang di salinan runner: $UNW (init asli tidak membawa unwinder)"
+          if [ -f "$TOP/system/core/init/Android.bp" ]; then
+            UNW=$(grep -c '"libunwindstack_no_dex",' "$TOP/system/core/init/Android.bp" || true)
+            sed -i '/"libunwindstack_no_dex",/d' "$TOP/system/core/init/Android.bp"
+            echo "init/Android.bp: baris libunwindstack_no_dex dibuang di salinan runner: $UNW (init asli tidak membawa unwinder)"
+          fi
 
-          if [ -f "$GITHUB_WORKSPACE/rujukan/patch_reboot_utils.py" ]; then
+          if [ -f "$GITHUB_WORKSPACE/rujukan/patch_reboot_utils.py" ] && [ -f "$TOP/system/core/init/reboot_utils.cpp" ]; then
             python3 "$GITHUB_WORKSPACE/rujukan/patch_reboot_utils.py" "$TOP/system/core/init/reboot_utils.cpp"
           else
-            echo "rujukan/patch_reboot_utils.py tidak ada di repo ini, dilewati"
+            echo "rujukan/patch_reboot_utils.py atau reboot_utils.cpp tidak ada, dilewati"
           fi
 
           D="$TOP/device/initbuild/init_min"
@@ -621,6 +640,7 @@ jobs:
 
       - name: Diagnosa makefile yang kurang
         run: |
+          set -euo pipefail
           cd "$TOP"
           python3 - <<'PY'
           import os, re
@@ -773,7 +793,7 @@ jobs:
             fi
           fi
 
-          NJ=$(ls out/combined-*.ninja out/soong/build.*.ninja 2>/dev/null | head -n 1)
+          NJ=$(ls out/combined-*.ninja out/soong/build.*.ninja 2>/dev/null | head -n 1 || true)
           if [ -n "$NJ" ]; then
             prebuilts/build-tools/linux-x86/bin/ninja -f "$NJ" -t inputs "$PILIH" 2>/dev/null | sort -u > /tmp/inputs.txt || true
           else
@@ -826,7 +846,6 @@ jobs:
             bash "$GITHUB_WORKSPACE/rujukan/daftar_terpakai.sh" || true
           fi
 
-          # Fallback otomatis jika rujukan/daftar_terpakai.sh tidak ada di repo baru
           if [ ! -s /tmp/terpakai.txt ] && [ -s /tmp/inputs.txt ]; then
             sed 's#^\./##' /tmp/inputs.txt | grep -v '^out/' | while IFS= read -r f; do
               [ -f "$GITHUB_WORKSPACE/$f" ] && echo "$f"
