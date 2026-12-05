@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Daftar isi repo yang benar-benar masuk ke init_first_stage.
 # Dijalankan di runner setelah build, memakai out/ yang sudah ada.
+# Semua berkas .bp ikut dihitung terpakai, karena Soong membaca semuanya.
 set -u
 export TOP="${TOP:-/home/runner/aosp}"
 export WS="${GITHUB_WORKSPACE:-$PWD}"
@@ -53,14 +54,11 @@ for l in baca("/tmp/in_src.txt") + baca("/tmp/in_hdr.txt"):
     if l in tracked_set:
         terpakai.add(l)
 
-# Android.bp di folder terpakai dan semua folder induknya ikut dihitung terpakai
-for f in list(terpakai):
-    d = os.path.dirname(f)
-    while d:
-        bp = d + "/Android.bp"
-        if bp in tracked_set:
-            terpakai.add(bp)
-        d = os.path.dirname(d)
+dari_ninja = len(terpakai)
+
+# Semua berkas .bp ikut: Soong membaca seluruh Android.bp yang ada di pohon
+bp = set(t for t in tracked if t.endswith(".bp"))
+terpakai |= bp
 
 def induk(p):
     r = []
@@ -78,7 +76,9 @@ daftar = sorted(terpakai)
 
 print("=== RINGKASAN ===")
 print("berkas di repo (di luar .github dan rujukan): %d" % len(tracked))
-print("berkas terpakai      : %d" % len(daftar))
+print("terpakai dari ninja  : %d" % dari_ninja)
+print("berkas .bp ditambahkan: %d" % len(bp))
+print("berkas terpakai total: %d" % len(daftar))
 print("berkas tidak terpakai: %d" % (len(tracked) - len(daftar)))
 
 print("")
@@ -124,5 +124,5 @@ PY
 {
   echo "### Isi repo yang terpakai untuk init"
   echo "- masukan ninja: $(wc -l < /tmp/in_src.txt) berkas"
-  echo "- berkas repo terpakai: $(wc -l < /tmp/terpakai.txt)"
+  echo "- berkas repo terpakai (termasuk semua .bp): $(wc -l < /tmp/terpakai.txt)"
 } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
