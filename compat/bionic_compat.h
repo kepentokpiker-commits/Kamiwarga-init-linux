@@ -8,12 +8,15 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <signal.h>
 #include <string.h>
 #include <strings.h>
 #include <unistd.h>
 #include <sys/ioctl.h>
+#include <sys/reboot.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <linux/reboot.h>
 
 #ifdef __cplusplus
 #include <algorithm>
