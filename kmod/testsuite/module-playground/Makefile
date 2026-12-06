@@ -1,0 +1,46 @@
+# When KDIR is not manually set, use the MODULE_DIRECTORY for the pre-existent
+# kmod, not the one being built, to figure out how to get to the kernel
+# sources/headers of the currently running kernel for building our own dummy
+# kernel modules. The final location of the modules may change later by
+# scripts/setup-rootfs.sh that assembles a per-test-rootfs.
+#
+# KDIR=any can also be used to use any installed headers, not necessarily the
+# currently running one. This makes it easier to handle distros that
+# install modules in a different dir even for minor updates.
+
+MODULE_DIRECTORY := $(shell pkg-config --variable module_directory kmod)
+ifeq ($(MODULE_DIRECTORY),)
+  MODULE_DIRECTORY := /lib/modules
+endif
+
+ifndef KDIR
+  KDIR := $(MODULE_DIRECTORY)/$$(uname -r)/build
+else ifeq ($(KDIR),any)
+  # Only consider versions that have a (non-dangling) build dir/symlink
+  KDIR := $(shell find -L $(MODULE_DIRECTORY) -maxdepth 2 -mindepth 2 -name build -type d | sort -V | tail -n1)
+endif
+
+KERNEL_MAKE_ARGS := M=$$PWD
+ifeq ($(origin LLVM), undefined)
+  KERNEL_MAKE_ARGS += $(shell grep -qs "^CONFIG_CC_IS_CLANG=y" "$(KDIR)/include/config/auto.conf" && printf 'LLVM=1')
+endif
+
+# External modules built with potentially different tooling from what was
+# used for the kernel - since BTF sections are not used, disable it.
+KERNEL_MAKE_ARGS += CONFIG_DEBUG_INFO_BTF_MODULES=
+
+ARCH_SPECIFIC_MODULES := mod-simple-x86_64.ko mod-simple-i386.ko mod-simple-sparc64.ko
+
+default: modules
+
+mod-simple-%.ko: mod-simple-%.c Makefile.arch
+	$(eval arch=$(patsubst mod-simple-%.ko,%,$@))
+	$(MAKE) KDIR=$(KDIR_$(arch)) ARCH=$(arch) CROSS_COMPILE=$(CROSS_COMPILE_$(arch)) -f Makefile.arch
+
+modules:
+	$(MAKE) -C $(KDIR) $(KERNEL_MAKE_ARGS) modules
+
+arch-modules: $(ARCH_SPECIFIC_MODULES)
+
+clean:
+	$(MAKE) -C $(KDIR) $(KERNEL_MAKE_ARGS) clean
