@@ -1,0 +1,80 @@
+name: glibc-selinux
+
+on:
+  push:
+    branches: [glibc]
+    paths:
+      - ".github/workflows/glibc-selinux.yml"
+      - "compat/**"
+      - "sepolicy_muat.c"
+      - "uji_link.c"
+  workflow_dispatch:
+
+jobs:
+  bangun:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      CROSS: aarch64-linux-gnu-
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pasang kompiler lintas arsitektur
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu file
+          aarch64-linux-gnu-gcc --version | head -n 1
+          ls -l /usr/aarch64-linux-gnu/lib/libc.a
+
+      - name: Cek susunan sumber
+        run: |
+          for p in selinux/libsepol selinux/libselinux compat/selinux/android.h compat/selinux_android_shim.c sepolicy_muat.c uji_link.c; do
+            if [ -e "$p" ]; then
+              echo "ada: $p"
+            else
+              echo "::error title=Berkas hilang::$p"
+              exit 1
+            fi
+          done
+
+      - name: Bangun libsepol statis
+        run: |
+          make -C selinux/libsepol/src -j"$(nproc)" \
+            CC="${CROSS}gcc" AR="${CROSS}ar" RANLIB="${CROSS}ranlib" \
+            libsepol.a
+          ls -l selinux/libsepol/src/libsepol.a
+
+      - name: Bangun libselinux statis
+        run: |
+          make -C selinux/libselinux/src -j"$(nproc)" \
+            CC="${CROSS}gcc" AR="${CROSS}ar" RANLIB="${CROSS}ranlib" \
+            USE_PCRE2=n \
+            CFLAGS="-O2 -I${GITHUB_WORKSPACE}/selinux/libsepol/include" \
+            libselinux.a
+          ls -l selinux/libselinux/src/libselinux.a
+
+      - name: Kompilasi shim dan pemuat kebijakan
+        run: |
+          INC="-I compat -I selinux/libselinux/include -I selinux/libsepol/include"
+          ${CROSS}gcc -O2 -Wall -Wextra $INC -c compat/selinux_android_shim.c -o shim.o
+          ${CROSS}gcc -O2 -Wall -Wextra $INC -c sepolicy_muat.c -o muat.o
+          ${CROSS}gcc -O2 -Wall $INC -c uji_link.c -o uji.o
+          ls -l shim.o muat.o uji.o
+
+      - name: Link statis terhadap glibc
+        run: |
+          ${CROSS}gcc -static -o uji_link uji.o shim.o muat.o \
+            selinux/libselinux/src/libselinux.a \
+            selinux/libsepol/src/libsepol.a \
+            -lpthread
+          file uji_link
+          ls -l uji_link
+          echo "NEEDED (harus 0 untuk statis): $(${CROSS}readelf -d uji_link 2>/dev/null | grep -c NEEDED || true)"
+          {
+            echo "### Uji link SELinux glibc"
+            echo "- biner: $(stat -c%s uji_link) byte"
+            echo "- libselinux dan libsepol upstream, shim Android, sepolicy_muat: tersambung statis"
+          } >> "$GITHUB_STEP_SUMMARY"
