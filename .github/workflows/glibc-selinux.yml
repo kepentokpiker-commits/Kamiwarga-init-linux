@@ -23,6 +23,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Versi workflow dan commit
+        run: |
+          echo "workflow glibc-selinux v3 (CFLAGS PCRE2 eksplisit)"
+          echo "commit: $GITHUB_SHA"
+          git log -1 --format='%h %s'
+
       - name: Pasang kompiler lintas arsitektur
         run: |
           sudo apt-get update -qq
@@ -40,6 +46,13 @@ jobs:
               exit 1
             fi
           done
+
+      - name: Diagnosa Makefile libselinux
+        run: |
+          echo "=== baris 'pcre' di Makefile ==="
+          grep -n -i 'pcre' selinux/libselinux/src/Makefile || echo "(tidak ada)"
+          echo "=== regex.h ==="
+          sed -n '1,25p' selinux/libselinux/src/regex.h
 
       - name: Bangun PCRE2 statis (arm64)
         run: |
@@ -59,7 +72,7 @@ jobs:
           make -j"$(nproc)" > /tmp/pcre2-make.log 2>&1 || { tail -n 30 /tmp/pcre2-make.log; exit 1; }
           make install > /dev/null
           ls -l "$PCRE_PREFIX/lib/libpcre2-8.a"
-          ls "$PCRE_PREFIX/lib/pkgconfig"
+          ls -l "$PCRE_PREFIX/include/pcre2.h"
 
       - name: Bangun libsepol statis
         run: |
@@ -70,13 +83,12 @@ jobs:
 
       - name: Bangun libselinux statis
         run: |
-          export PKG_CONFIG_LIBDIR="$PCRE_PREFIX/lib/pkgconfig"
-          echo "pkg-config cflags: $(pkg-config --cflags libpcre2-8)"
-          echo "pkg-config libs  : $(pkg-config --libs libpcre2-8)"
+          PCRE_FLAGS="-DUSE_PCRE2 -DPCRE2_CODE_UNIT_WIDTH=8 -I${PCRE_PREFIX}/include"
+          echo "flag PCRE2: $PCRE_FLAGS"
           make -C selinux/libselinux/src -j"$(nproc)" \
             CC="${CROSS}gcc" AR="${CROSS}ar" RANLIB="${CROSS}ranlib" \
             USE_PCRE2=y \
-            CFLAGS="-O2 -I${GITHUB_WORKSPACE}/selinux/libsepol/include" \
+            CFLAGS="-O2 -I${GITHUB_WORKSPACE}/selinux/libsepol/include ${PCRE_FLAGS}" \
             libselinux.a
           ls -l selinux/libselinux/src/libselinux.a
 
