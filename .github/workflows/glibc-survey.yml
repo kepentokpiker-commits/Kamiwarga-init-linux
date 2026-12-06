@@ -6,6 +6,7 @@ on:
     paths:
       - ".github/workflows/glibc-survey.yml"
       - "PEMICU_SURVEY"
+      - "compat/bionic_compat.h"
 
 jobs:
   survey:
@@ -19,7 +20,7 @@ jobs:
 
       - name: Versi dan cek sumber
         run: |
-          echo "workflow glibc-survey v2 (laporan ringkas di Summary)"
+          echo "workflow glibc-survey v3 (clang, protoc, fmt, patch reboot_utils)"
           git log -1 --format='%h %s'
           ada=0
           for f in block_dev_initializer devices first_stage_console first_stage_init first_stage_main first_stage_mount reboot_utils selabel service_utils snapuserd_transition switch_root uevent_listener util; do
@@ -34,43 +35,110 @@ jobs:
             echo "::error title=Sumber AOSP belum ada di branch::salin dulu system/, external/, bootable/"
             exit 1
           fi
+          for p in compat/bionic_compat.h external/fmtlib packages/modules/Virtualization/libs/libavf_cc_flags rujukan/patch_reboot_utils.py; do
+            if [ -e "$p" ]; then echo "ada: $p"; else echo "::warning title=Belum ada::$p"; fi
+          done
 
-      - name: Pasang kompiler lintas arsitektur
+      - name: Pasang alat
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq g++-aarch64-linux-gnu
-          aarch64-linux-gnu-g++ --version | head -n 1
-          printf '#include <string>\n#include <vector>\nint main(){std::string s("x");std::vector<int> v;return (int)(s.size()+v.size());}\n' > /tmp/uji.cpp
-          aarch64-linux-gnu-g++ -std=gnu++20 -fsyntax-only /tmp/uji.cpp && echo "toolchain C++ OK"
+          sudo apt-get install -y -qq clang g++-aarch64-linux-gnu libfmt-dev protobuf-compiler libprotobuf-dev python3
+          clang++ --version | head -n 1
+          protoc --version
+          ls /usr/lib/gcc-cross/aarch64-linux-gnu/
 
-      - name: Flag modul init_first_stage di Android.bp
+      - name: Pilih kompiler
         run: |
-          grep -n -E 'name: "(init_defaults|init_first_stage)"|"-D[A-Za-z_]+|cppflags|cflags' system/core/init/Android.bp | head -n 60 || true
+          printf '#include <string>\n#include <vector>\nint main(){std::string s("x");std::vector<int> v;return (int)(s.size()+v.size());}\n' > /tmp/uji.cpp
+          GCCDIR=$(ls -d /usr/lib/gcc-cross/aarch64-linux-gnu/*/ 2>/dev/null | sort -V | tail -n 1 | sed 's#/$##')
+          echo "gcc-install-dir: $GCCDIR"
+          CL="clang++ --target=aarch64-linux-gnu --sysroot=/usr/aarch64-linux-gnu --gcc-install-dir=$GCCDIR"
+          if $CL -std=gnu++20 -fsyntax-only /tmp/uji.cpp 2> /tmp/uji.err; then
+            echo "CXXC=$CL" >> "$GITHUB_ENV"
+            echo "kompiler: clang lintas arsitektur (sama seperti AOSP)"
+          else
+            head -n 15 /tmp/uji.err
+            echo "CXXC=aarch64-linux-gnu-g++" >> "$GITHUB_ENV"
+            echo "kompiler: g++ (cadangan; error khas GCC bisa muncul)"
+          fi
+
+      - name: Siapkan bahan survei
+        run: |
+          mkdir -p /tmp/gen /tmp/s
+
+          # 1. tambalan reboot_utils (buang backtrace unwindstack), hanya di salinan runner
+          if [ -f rujukan/patch_reboot_utils.py ]; then
+            python3 rujukan/patch_reboot_utils.py system/core/init/reboot_utils.cpp
+          else
+            echo "::warning title=Patch hilang::rujukan/patch_reboot_utils.py tidak ada"
+          fi
+
+          # 2. header protobuf dari .proto libsnapshot
+          if [ -d system/core/fs_mgr/libsnapshot ]; then
+            (cd system/core/fs_mgr/libsnapshot && find . -name '*.proto' | sed 's#^\./##' | xargs -r protoc -I . --cpp_out=/tmp/gen)
+          fi
+          echo "header protobuf yang dibuat:"
+          find /tmp/gen -name '*.pb.h' | sed 's#^/tmp/gen/##'
+
+          # 3. makro -D dari init_defaults di Android.bp (definisi pertama per makro)
+          python3 - <<'PY' > /tmp/s/flags_init.txt
+          import re
+          t = open("system/core/init/Android.bp", errors="ignore").read()
+          i = t.find('name: "init_defaults"')
+          s = t.rfind("cc_defaults {", 0, i) if i != -1 else -1
+          hasil = []
+          if s != -1:
+              depth = 0
+              e = s
+              while e < len(t):
+                  if t[e] == "{":
+                      depth += 1
+                  elif t[e] == "}":
+                      depth -= 1
+                      if depth == 0:
+                          break
+                  e += 1
+              blok = t[s:e]
+              ada = {}
+              for m in re.finditer(r'"(-D[A-Za-z0-9_]+(?:=[^"\s]*)?)"', blok):
+                  f = m.group(1)
+                  nama = re.match(r"-D([A-Za-z0-9_]+)", f).group(1)
+                  ada.setdefault(nama, f)
+              hasil = list(ada.values())
+          print(" ".join(hasil))
+          PY
+          echo "flag dari init_defaults: $(cat /tmp/s/flags_init.txt)"
 
       - name: Survei kompilasi 13 berkas
         run: |
           set +e
           set +o pipefail
-          mkdir -p /tmp/s
-          INC="-I compat -I selinux/libselinux/include -I selinux/libsepol/include -I system/core/init"
+          INC="-I compat -I /tmp/gen -I selinux/libselinux/include -I selinux/libsepol/include -I system/core/init"
           while IFS= read -r d; do
             INC="$INC -I$d"
-          done < <(find system external bootable -type d \( -name include -o -name 'include_*' \) \
+          done < <(find system external bootable packages -type d \( -name include -o -name 'include_*' \) \
                      -not -path 'external/selinux/*' -not -path '*/tests/*' -not -path '*/test/*' -not -path '*/fuzz*' | sort)
           echo "jumlah folder -I: $(echo "$INC" | tr ' ' '\n' | grep -c '^-I')"
-          FLAGS="-std=gnu++20 -fsyntax-only -w -fmax-errors=0 -D_GNU_SOURCE"
+
+          case "$CXXC" in
+            clang*) LIMIT="-ferror-limit=0" ;;
+            *) LIMIT="-fmax-errors=0" ;;
+          esac
+          FLAGS="-std=gnu++20 -fsyntax-only -w $LIMIT -D_GNU_SOURCE -include compat/bionic_compat.h $(cat /tmp/s/flags_init.txt)"
           FILES="block_dev_initializer devices first_stage_console first_stage_init first_stage_main first_stage_mount reboot_utils selabel service_utils snapuserd_transition switch_root uevent_listener util"
 
           : > /tmp/s/ringkas.txt
           for f in $FILES; do
             src="system/core/init/$f.cpp"
             [ -f "$src" ] || continue
-            aarch64-linux-gnu-g++ $FLAGS $INC "$src" > "/tmp/s/$f.log" 2>&1
+            $CXXC $FLAGS $INC -idirafter /usr/include "$src" > "/tmp/s/$f.log" 2>&1
             e=$(grep -c -E ' error: |fatal error:' "/tmp/s/$f.log")
             printf '%-30s error=%s\n' "$f.cpp" "$e" >> /tmp/s/ringkas.txt
           done
 
           {
+            echo "kompiler: $CXXC"
+            echo
             echo "=== RINGKASAN PER BERKAS ==="
             cat /tmp/s/ringkas.txt
             echo
@@ -84,10 +152,10 @@ jobs:
             done
             echo
             echo "=== HEADER TIDAK DITEMUKAN (unik) ==="
-            cat /tmp/s/*.log | grep -oE 'fatal error: [^ ]+: No such file or directory' | sort | uniq -c | sort -rn
+            cat /tmp/s/*.log | grep -oE "fatal error: [^ ]+ file not found|fatal error: [^ ]+: No such file or directory" | sort | uniq -c | sort -rn
             echo
             echo "=== ERROR LAIN (30 teratas) ==="
-            cat /tmp/s/*.log | grep -E ' error: ' | grep -v 'No such file' | sed -E 's/^[^ ]+ //' | cut -c1-200 | sort | uniq -c | sort -rn | head -n 30
+            cat /tmp/s/*.log | grep -E ' error: ' | grep -v -E 'No such file|file not found' | sed -E 's/^[^ ]+ //' | cut -c1-200 | sort | uniq -c | sort -rn | head -n 30
             echo
             echo "=== BERKAS YANG BERSIH ==="
             grep 'error=0' /tmp/s/ringkas.txt
