@@ -1,0 +1,86 @@
+name: glibc-survey
+
+on:
+  push:
+    branches: [glibc]
+    paths:
+      - ".github/workflows/glibc-survey.yml"
+      - "PEMICU_SURVEY"
+
+jobs:
+  survey:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Versi dan cek sumber
+        run: |
+          echo "workflow glibc-survey v1"
+          git log -1 --format='%h %s'
+          ada=0
+          for f in block_dev_initializer devices first_stage_console first_stage_init first_stage_main first_stage_mount reboot_utils selabel service_utils snapuserd_transition switch_root uevent_listener util; do
+            if [ -f "system/core/init/$f.cpp" ]; then
+              ada=$((ada+1))
+            else
+              echo "::warning title=Sumber belum ada::system/core/init/$f.cpp"
+            fi
+          done
+          echo "berkas first stage ditemukan: $ada dari 13"
+          if [ "$ada" -eq 0 ]; then
+            echo "::error title=Sumber AOSP belum ada di branch::salin dulu system/, external/, bootable/"
+            exit 1
+          fi
+
+      - name: Pasang kompiler lintas arsitektur
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq g++-aarch64-linux-gnu
+          aarch64-linux-gnu-g++ --version | head -n 1
+          printf '#include <string>\n#include <vector>\nint main(){std::string s("x");std::vector<int> v;return (int)(s.size()+v.size());}\n' > /tmp/uji.cpp
+          aarch64-linux-gnu-g++ -std=gnu++20 -fsyntax-only /tmp/uji.cpp && echo "toolchain C++ OK"
+
+      - name: Flag modul init_first_stage di Android.bp
+        run: |
+          grep -n -E 'name: "(init_defaults|init_first_stage)"|"-D[A-Za-z_]+|cppflags|cflags' system/core/init/Android.bp | head -n 60 || true
+
+      - name: Survei kompilasi 13 berkas
+        run: |
+          mkdir -p /tmp/s
+          INC="-I compat -I selinux/libselinux/include -I selinux/libsepol/include -I system/core/init"
+          while IFS= read -r d; do
+            INC="$INC -I$d"
+          done < <(find system external bootable -type d \( -name include -o -name 'include_*' \) \
+                     -not -path 'external/selinux/*' -not -path '*/tests/*' -not -path '*/test/*' -not -path '*/fuzz*' | sort)
+          echo "jumlah folder -I: $(echo "$INC" | tr ' ' '\n' | grep -c '^-I')"
+          FLAGS="-std=gnu++20 -fsyntax-only -w -fmax-errors=0 -D_GNU_SOURCE"
+          : > /tmp/s/ringkas.txt
+          for f in block_dev_initializer devices first_stage_console first_stage_init first_stage_main first_stage_mount reboot_utils selabel service_utils snapuserd_transition switch_root uevent_listener util; do
+            src="system/core/init/$f.cpp"
+            [ -f "$src" ] || continue
+            aarch64-linux-gnu-g++ $FLAGS $INC "$src" > "/tmp/s/$f.log" 2>&1 || true
+            e=$(grep -c -E ' error: |fatal error:' "/tmp/s/$f.log" || true)
+            printf '%-30s error=%s\n' "$f.cpp" "$e" >> /tmp/s/ringkas.txt
+          done
+
+          echo "=== RINGKASAN PER BERKAS ==="
+          cat /tmp/s/ringkas.txt
+          echo
+          echo "=== HEADER TIDAK DITEMUKAN (unik; kompiler berhenti di yang pertama per berkas) ==="
+          cat /tmp/s/*.log | grep -oE 'fatal error: [^ ]+: No such file or directory' | sort | uniq -c | sort -rn
+          echo
+          echo "=== ERROR LAIN (30 teratas) ==="
+          cat /tmp/s/*.log | grep -E ' error: ' | grep -v 'No such file' | sed -E 's/^[^ ]+ //' | sort | uniq -c | sort -rn | head -n 30
+          echo
+          echo "=== BERKAS YANG BERSIH ==="
+          grep 'error=0' /tmp/s/ringkas.txt || echo "(belum ada)"
+
+          {
+            echo "### Survei kompilasi first stage (glibc aarch64)"
+            echo '```'
+            cat /tmp/s/ringkas.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
