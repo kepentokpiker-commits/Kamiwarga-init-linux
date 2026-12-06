@@ -19,7 +19,7 @@ jobs:
 
       - name: Versi dan cek sumber
         run: |
-          echo "workflow glibc-survey v1"
+          echo "workflow glibc-survey v2 (laporan ringkas di Summary)"
           git log -1 --format='%h %s'
           ada=0
           for f in block_dev_initializer devices first_stage_console first_stage_init first_stage_main first_stage_mount reboot_utils selabel service_utils snapuserd_transition switch_root uevent_listener util; do
@@ -49,6 +49,8 @@ jobs:
 
       - name: Survei kompilasi 13 berkas
         run: |
+          set +e
+          set +o pipefail
           mkdir -p /tmp/s
           INC="-I compat -I selinux/libselinux/include -I selinux/libsepol/include -I system/core/init"
           while IFS= read -r d; do
@@ -57,30 +59,45 @@ jobs:
                      -not -path 'external/selinux/*' -not -path '*/tests/*' -not -path '*/test/*' -not -path '*/fuzz*' | sort)
           echo "jumlah folder -I: $(echo "$INC" | tr ' ' '\n' | grep -c '^-I')"
           FLAGS="-std=gnu++20 -fsyntax-only -w -fmax-errors=0 -D_GNU_SOURCE"
+          FILES="block_dev_initializer devices first_stage_console first_stage_init first_stage_main first_stage_mount reboot_utils selabel service_utils snapuserd_transition switch_root uevent_listener util"
+
           : > /tmp/s/ringkas.txt
-          for f in block_dev_initializer devices first_stage_console first_stage_init first_stage_main first_stage_mount reboot_utils selabel service_utils snapuserd_transition switch_root uevent_listener util; do
+          for f in $FILES; do
             src="system/core/init/$f.cpp"
             [ -f "$src" ] || continue
-            aarch64-linux-gnu-g++ $FLAGS $INC "$src" > "/tmp/s/$f.log" 2>&1 || true
-            e=$(grep -c -E ' error: |fatal error:' "/tmp/s/$f.log" || true)
+            aarch64-linux-gnu-g++ $FLAGS $INC "$src" > "/tmp/s/$f.log" 2>&1
+            e=$(grep -c -E ' error: |fatal error:' "/tmp/s/$f.log")
             printf '%-30s error=%s\n' "$f.cpp" "$e" >> /tmp/s/ringkas.txt
           done
 
-          echo "=== RINGKASAN PER BERKAS ==="
-          cat /tmp/s/ringkas.txt
-          echo
-          echo "=== HEADER TIDAK DITEMUKAN (unik; kompiler berhenti di yang pertama per berkas) ==="
-          cat /tmp/s/*.log | grep -oE 'fatal error: [^ ]+: No such file or directory' | sort | uniq -c | sort -rn
-          echo
-          echo "=== ERROR LAIN (30 teratas) ==="
-          cat /tmp/s/*.log | grep -E ' error: ' | grep -v 'No such file' | sed -E 's/^[^ ]+ //' | sort | uniq -c | sort -rn | head -n 30
-          echo
-          echo "=== BERKAS YANG BERSIH ==="
-          grep 'error=0' /tmp/s/ringkas.txt || echo "(belum ada)"
+          {
+            echo "=== RINGKASAN PER BERKAS ==="
+            cat /tmp/s/ringkas.txt
+            echo
+            echo "=== ERROR PERTAMA PER BERKAS (maks 3 baris) ==="
+            for f in $FILES; do
+              [ -f "/tmp/s/$f.log" ] || continue
+              if grep -q -E ' error: |fatal error:' "/tmp/s/$f.log"; then
+                echo "--- $f.cpp"
+                grep -E ' error: |fatal error:' "/tmp/s/$f.log" | head -n 3 | cut -c1-220
+              fi
+            done
+            echo
+            echo "=== HEADER TIDAK DITEMUKAN (unik) ==="
+            cat /tmp/s/*.log | grep -oE 'fatal error: [^ ]+: No such file or directory' | sort | uniq -c | sort -rn
+            echo
+            echo "=== ERROR LAIN (30 teratas) ==="
+            cat /tmp/s/*.log | grep -E ' error: ' | grep -v 'No such file' | sed -E 's/^[^ ]+ //' | cut -c1-200 | sort | uniq -c | sort -rn | head -n 30
+            echo
+            echo "=== BERKAS YANG BERSIH ==="
+            grep 'error=0' /tmp/s/ringkas.txt
+          } > /tmp/s/laporan.txt
 
+          cat /tmp/s/laporan.txt
           {
             echo "### Survei kompilasi first stage (glibc aarch64)"
             echo '```'
-            cat /tmp/s/ringkas.txt
+            head -n 250 /tmp/s/laporan.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
