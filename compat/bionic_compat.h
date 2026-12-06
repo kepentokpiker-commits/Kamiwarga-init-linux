@@ -7,6 +7,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <grp.h>
 #include <limits.h>
 #include <signal.h>
 #include <string.h>
@@ -16,7 +17,14 @@
 #include <sys/reboot.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/xattr.h>
 #include <linux/reboot.h>
+
+// Bionic menurunkan ini dari <linux/xattr.h>; di glibc cukup mendefinisikan sendiri
+// supaya tidak bentrok dengan XATTR_CREATE/XATTR_REPLACE milik <sys/xattr.h>.
+#ifndef XATTR_NAME_SELINUX
+#define XATTR_NAME_SELINUX "security.selinux"
+#endif
 
 #ifdef __cplusplus
 #include <algorithm>
