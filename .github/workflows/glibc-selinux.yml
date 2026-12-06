@@ -19,13 +19,14 @@ jobs:
         shell: bash
     env:
       CROSS: aarch64-linux-gnu-
+      PCRE_PREFIX: /home/runner/pcre2-arm64
     steps:
       - uses: actions/checkout@v4
 
       - name: Pasang kompiler lintas arsitektur
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu file
+          sudo apt-get install -y -qq gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu file pkg-config curl make
           aarch64-linux-gnu-gcc --version | head -n 1
           ls -l /usr/aarch64-linux-gnu/lib/libc.a
 
@@ -40,6 +41,26 @@ jobs:
             fi
           done
 
+      - name: Bangun PCRE2 statis (arm64)
+        run: |
+          V=10.44
+          URL="https://github.com/PCRE2Project/pcre2/releases/download/pcre2-${V}/pcre2-${V}.tar.gz"
+          if ! curl -fsSL -o pcre2.tar.gz "$URL"; then
+            V=10.42
+            URL="https://github.com/PCRE2Project/pcre2/releases/download/pcre2-${V}/pcre2-${V}.tar.gz"
+            curl -fsSL -o pcre2.tar.gz "$URL"
+          fi
+          echo "PCRE2 versi $V"
+          tar xf pcre2.tar.gz
+          cd "pcre2-${V}"
+          ./configure --host=aarch64-linux-gnu --prefix="$PCRE_PREFIX" \
+            --enable-static --disable-shared \
+            CC="${CROSS}gcc" > /tmp/pcre2-configure.log 2>&1 || { tail -n 30 /tmp/pcre2-configure.log; exit 1; }
+          make -j"$(nproc)" > /tmp/pcre2-make.log 2>&1 || { tail -n 30 /tmp/pcre2-make.log; exit 1; }
+          make install > /dev/null
+          ls -l "$PCRE_PREFIX/lib/libpcre2-8.a"
+          ls "$PCRE_PREFIX/lib/pkgconfig"
+
       - name: Bangun libsepol statis
         run: |
           make -C selinux/libsepol/src -j"$(nproc)" \
@@ -49,9 +70,12 @@ jobs:
 
       - name: Bangun libselinux statis
         run: |
+          export PKG_CONFIG_LIBDIR="$PCRE_PREFIX/lib/pkgconfig"
+          echo "pkg-config cflags: $(pkg-config --cflags libpcre2-8)"
+          echo "pkg-config libs  : $(pkg-config --libs libpcre2-8)"
           make -C selinux/libselinux/src -j"$(nproc)" \
             CC="${CROSS}gcc" AR="${CROSS}ar" RANLIB="${CROSS}ranlib" \
-            USE_PCRE2=n \
+            USE_PCRE2=y \
             CFLAGS="-O2 -I${GITHUB_WORKSPACE}/selinux/libsepol/include" \
             libselinux.a
           ls -l selinux/libselinux/src/libselinux.a
@@ -68,6 +92,7 @@ jobs:
         run: |
           ${CROSS}gcc -static -o uji_link uji.o shim.o muat.o \
             selinux/libselinux/src/libselinux.a \
+            "$PCRE_PREFIX/lib/libpcre2-8.a" \
             selinux/libsepol/src/libsepol.a \
             -lpthread
           file uji_link
@@ -76,5 +101,5 @@ jobs:
           {
             echo "### Uji link SELinux glibc"
             echo "- biner: $(stat -c%s uji_link) byte"
-            echo "- libselinux dan libsepol upstream, shim Android, sepolicy_muat: tersambung statis"
+            echo "- libselinux (PCRE2), libsepol upstream, shim Android, sepolicy_muat: tersambung statis"
           } >> "$GITHUB_STEP_SUMMARY"
