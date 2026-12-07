@@ -1,0 +1,131 @@
+name: glibc-libs
+
+on:
+  push:
+    branches: [glibc]
+    paths:
+      - ".github/workflows/glibc-libs.yml"
+      - "rujukan/bp2ninja.py"
+      - "PEMICU_LIBS"
+
+jobs:
+  libs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Versi
+        run: |
+          echo "workflow glibc-libs v1"
+          git log -1 --format='%h %s'
+
+      - name: Pasang alat
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang g++-aarch64-linux-gnu binutils-aarch64-linux-gnu ninja-build python3 protobuf-compiler
+          clang++ --version | head -n 1
+          ninja --version
+          protoc --version
+
+      - name: Pilih kompiler
+        run: |
+          GCCDIR=$(ls -d /usr/lib/gcc-cross/aarch64-linux-gnu/*/ 2>/dev/null | sort -V | tail -n 1 | sed 's#/$##')
+          BASE="--target=aarch64-linux-gnu --sysroot=/usr/aarch64-linux-gnu --gcc-install-dir=$GCCDIR"
+          echo "CC=clang $BASE" >> "$GITHUB_ENV"
+          echo "CXX=clang++ $BASE" >> "$GITHUB_ENV"
+          printf '#include <string>\nint main(){std::string s("x");return (int)s.size();}\n' > /tmp/uji.cpp
+          clang++ $BASE -std=gnu++20 -fsyntax-only /tmp/uji.cpp && echo "kompiler OK ($GCCDIR)"
+
+      - name: Siapkan sumber
+        run: |
+          python3 -m py_compile rujukan/bp2ninja.py
+          if [ -f rujukan/patch_reboot_utils.py ]; then
+            python3 rujukan/patch_reboot_utils.py system/core/init/reboot_utils.cpp
+          else
+            echo "::warning title=Patch hilang::rujukan/patch_reboot_utils.py tidak ada"
+          fi
+
+      - name: Hasilkan build.ninja
+        run: |
+          python3 rujukan/bp2ninja.py --top . --root init_first_stage --out out/glibc \
+            --cc "$CC" --cxx "$CXX" --ar aarch64-linux-gnu-ar \
+            --extra-src sepolicy_muat.c --compat-dir compat | tee /tmp/gen.txt
+          {
+            echo "### bp2ninja"
+            echo '```'
+            head -n 140 /tmp/gen.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Bangun pustaka dan objek init
+        run: |
+          set +e
+          ninja -f out/glibc/build.ninja -k 0 libs init_objs > /tmp/ninja.log 2>&1
+          echo "kode keluar ninja: $?"
+          tail -n 3 /tmp/ninja.log
+          echo "arsip yang terbentuk: $(ls out/glibc/lib/*.a 2>/dev/null | wc -l)"
+          exit 0
+
+      - name: Laporan kegagalan per pustaka
+        run: |
+          python3 - <<'PY' | tee /tmp/laporan.txt
+          import collections
+          import os
+          import re
+
+          t = open("/tmp/ninja.log", errors="ignore").read()
+          bagian = re.split(r"(?m)^FAILED: ", t)[1:]
+          per = {}
+          for b in bagian:
+              baris = b.split("\n")
+              m = re.search(r"/(?:obj|gen)/([^/]+)/", baris[0])
+              nama = m.group(1) if m else "(lain)"
+              r = per.setdefault(nama, {"n": 0, "pesan": collections.Counter(), "contoh": {}})
+              r["n"] += 1
+              for l in baris[1:]:
+                  m2 = re.search(r"(fatal error|error): (.*)", l)
+                  if m2:
+                      pesan = m2.group(2)[:150]
+                      r["pesan"][pesan] += 1
+                      r["contoh"].setdefault(pesan, l.split(": ")[0][:100])
+
+          arsip = sorted(os.listdir("out/glibc/lib")) if os.path.isdir("out/glibc/lib") else []
+          print("=== PUSTAKA BERHASIL (%d) ===" % len(arsip))
+          print(", ".join(x[:-2] for x in arsip))
+          print()
+          print("=== PUSTAKA GAGAL (%d) ===" % len(per))
+          for nama, r in sorted(per.items(), key=lambda x: -x[1]["n"]):
+              print("--- %s: %d berkas gagal" % (nama, r["n"]))
+              for pesan, c in r["pesan"].most_common(3):
+                  print("    %dx %s   [%s]" % (c, pesan, r["contoh"][pesan]))
+          PY
+          {
+            echo "### Laporan pustaka"
+            echo '```'
+            head -n 170 /tmp/laporan.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Coba link init_first_stage
+        run: |
+          set +e
+          ninja -f out/glibc/build.ninja out/glibc/init_first_stage > /tmp/link.log 2>&1
+          echo "kode keluar link: $?"
+          {
+            echo "=== SIMBOL TIDAK TERDEFINISI (60 teratas) ==="
+            grep -oE "undefined reference to \`[^']+'" /tmp/link.log | sort | uniq -c | sort -rn | head -n 60
+            echo
+            echo "=== 25 BARIS TERAKHIR ==="
+            tail -n 25 /tmp/link.log | cut -c1-220
+          } | tee /tmp/laporan_link.txt
+          {
+            echo "### Percobaan link"
+            echo '```'
+            head -n 100 /tmp/laporan_link.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
