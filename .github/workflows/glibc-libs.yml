@@ -7,7 +7,11 @@ on:
       - ".github/workflows/glibc-libs.yml"
       - "rujukan/bp2ninja.py"
       - "PEMICU_LIBS"
-
+      
+concurrency:
+  group: glibc-libs
+  cancel-in-progress: true
+  
 jobs:
   libs:
     runs-on: ubuntu-latest
