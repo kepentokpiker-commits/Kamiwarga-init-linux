@@ -33,6 +33,7 @@ TARGET_OK = ("host", "linux", "linux_glibc", "host_linux", "not_windows", "glibc
 KECUALI = ("target", "arch", "multilib", "product_variables", "soong_config_variables",
            "debuggable", "eng", "release_config_variables")
 ALIAS = {"libcrypto": "libcrypto_static", "libssl": "libssl_static"}
+ABAIKAN = {"libchrome"}
 SKIP_BAWAAN = ("libselinux", "libsepol", "libunwindstack_no_dex", "libc++", "libc++_static",
                "libc++abi", "libc", "libm", "libdl", "libpthread", "libstdc++",
                "crtbegin_static", "crtend_android", "libc_headers", "libc_llndk_headers")
@@ -428,7 +429,7 @@ def siapkan(dunia, top, nama, rek, android):
     dep = []
     for k in DEP_KUNCI:
         dep += daftar(p, k)
-    m["dep"] = [ALIAS.get(x, x) for x in dep]
+    m["dep"] = [ALIAS.get(x, x) for x in dep if x not in ABAIKAN]
     m["whole"] = [ALIAS.get(x, x) for x in daftar(p, "whole_static_libs")]
     m["cflags"] = daftar(p, "cflags")
     m["cppflags"] = daftar(p, "cppflags")
@@ -499,12 +500,6 @@ def main():
 
     modul = {}
     hilang_modul = []
-    antri = [a.root]
-    while antri:
-        n = ALIAS.get(antri.pop(), None) or None
-        if n is None:
-            continue
-    # (dibuat ulang di bawah supaya jelas)
     antri = [a.root]
     while antri:
         n = antri.pop()
