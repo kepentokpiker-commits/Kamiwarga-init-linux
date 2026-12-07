@@ -66,6 +66,8 @@ jobs:
           python3 rujukan/bp2ninja.py --top . --root init_first_stage --out out/glibc \
             --cc "$CC" --cxx "$CXX" --ar aarch64-linux-gnu-ar \
             --link-extra "selinux/libselinux/src/libselinux.a selinux/libsepol/src/libsepol.a $HOME/pcre2-arm64/lib/libpcre2-8.a" \
+            --extra-src system/core/libcutils/klog.cpp --extra-src system/core/libcutils/uevent.cpp \
+            --extra-inc system/core/libcutils/include --extra-inc system/libbase/include --extra-inc system/logging/liblog/include \
             --extra-src sepolicy_muat.c --compat-dir compat | tee /tmp/gen.txt
           {
             echo "### bp2ninja"
