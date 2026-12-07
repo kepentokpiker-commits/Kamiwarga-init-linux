@@ -558,7 +558,7 @@ def main():
     L.append("rule cc\n  command = $cc $flags -MD -MF $out.d -c $in -o $out\n  depfile = $out.d\n  deps = gcc\n  description = CC $in")
     L.append("rule cxx\n  command = $cxx $flags -MD -MF $out.d -c $in -o $out\n  depfile = $out.d\n  deps = gcc\n  description = CXX $in")
     L.append("rule ar\n  command = rm -f $out && $ar rcs $out $in\n  description = AR $out")
-    L.append("rule protoc\n  command = mkdir -p $outdir && $protoc -I$root --cpp_out=$outdir $in\n  description = PROTOC $in")
+    L.append("rule protoc\n  command = mkdir -p $outdir && $protoc -I$root --cpp_out=lite:$outdir $in\n  description = PROTOC $in")
     L.append("rule link\n  command = $cxx -static -Wl,--gc-sections -o $out $in $libs\n  description = LINK $out")
 
     objs = {}

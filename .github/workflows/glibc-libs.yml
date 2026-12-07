@@ -58,10 +58,14 @@ jobs:
           /tmp/_makenames > $d/cap_names.h || echo "::warning title=cap_names::cap_names.h gagal dibuat"
           ls -l $d/cap_names.h
 
+      - name: Bangun libselinux dan libsepol (statis arm64)
+        run: bash rujukan/bangun_selinux.sh
+
       - name: Hasilkan build.ninja
         run: |
           python3 rujukan/bp2ninja.py --top . --root init_first_stage --out out/glibc \
             --cc "$CC" --cxx "$CXX" --ar aarch64-linux-gnu-ar \
+            --link-extra "selinux/libselinux/src/libselinux.a selinux/libsepol/src/libsepol.a $HOME/pcre2-arm64/lib/libpcre2-8.a" \
             --extra-src sepolicy_muat.c --compat-dir compat | tee /tmp/gen.txt
           {
             echo "### bp2ninja"
