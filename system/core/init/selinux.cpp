@@ -82,6 +82,7 @@
 #include "second_stage_resources.h"
 #include "snapuserd_transition.h"
 #include "util.h"
+#include "runrc.h"
 
 using namespace std::string_literals;
 
@@ -773,58 +774,20 @@ void SetupOverlays() {}
 int SetupSelinux(char** argv) {
     SetStdioToDevNull(argv);
     InitKernelLogging(argv);
-
-    if (REBOOT_BOOTLOADER_ON_PANIC) {
-        InstallRebootSignalHandlers();
-    }
-
-    boot_clock::time_point start_time = boot_clock::now();
-
     SelinuxSetupKernelLogging();
 
-    // Test to see if we should use overlays, and if so remount tmpfs before selinux will block
-    bool use_overlays = EarlySetupOverlays();
-
-    // TODO(b/287206497): refactor into different headers to only include what we need.
-    if (IsMicrodroid()) {
-        LoadSelinuxPolicyMicrodroid();
-    } else {
-        LoadSelinuxPolicyAndroid();
+    int fd = open("/dev/kmsg", O_WRONLY | O_CLOEXEC);
+    if (fd >= 0) {
+        dup2(fd, STDOUT_FILENO);
+        dup2(fd, STDERR_FILENO);
+        close(fd);
     }
 
-    SelinuxSetEnforcement();
-
-    if (IsMicrodroid() && android::virtualization::IsOpenDiceChangesFlagEnabled()) {
-        // We run restorecon of /microdroid_resources while we are still in kernel context to avoid
-        // granting init `tmpfs:file relabelfrom` capability.
-        const int flags = SELINUX_ANDROID_RESTORECON_RECURSE;
-        if (selinux_android_restorecon("/microdroid_resources", flags) == -1) {
-            PLOG(FATAL) << "restorecon of /microdroid_resources failed";
-        }
-    }
-
-    // We're in the kernel domain and want to transition to the init domain.  File systems that
-    // store SELabels in their xattrs, such as ext4 do not need an explicit restorecon here,
-    // but other file systems do.  In particular, this is needed for ramdisks such as the
-    // recovery image for A/B devices.
-    if (selinux_android_restorecon("/system/bin/init", 0) == -1) {
-        PLOG(FATAL) << "restorecon failed of /system/bin/init failed";
-    }
-
-    setenv(kEnvSelinuxStartedAt, std::to_string(start_time.time_since_epoch().count()).c_str(), 1);
-
-    // SetupOverlays does not return if overlays exist, instead it execs overlay_remounter
-    // which then execs second stage init
-    if (use_overlays) SetupOverlays();
-
-    const char* path = "/system/bin/init";
-    const char* args[] = {path, "second_stage", nullptr};
+    RunRc("/etc/ubuntu-init.rc");
+    const char* path = "/sbin/init";
+    const char* args[] = {path, nullptr};
     execv(path, const_cast<char**>(args));
-
-    // execv() only returns if an error happened, in which case we
-    // panic and never return from this function.
     PLOG(FATAL) << "execv(\"" << path << "\") failed";
-
     return 1;
 }
 
