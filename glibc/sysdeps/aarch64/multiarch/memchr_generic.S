@@ -1,6 +1,5 @@
-/* Memchr for aarch64, default version for internal use.
-   Copyright (C) 2018-2026 Free Software Foundation, Inc.
-
+/* A generic optimized memchr implementation for AArch64.
+   Copyright (C) 2026 Free Software Foundation, Inc.
    This file is part of the GNU C Library.
 
    The GNU C Library is free software; you can redistribute it and/or
@@ -14,10 +13,13 @@
    Lesser General Public License for more details.
 
    You should have received a copy of the GNU Lesser General Public
-   License along with the GNU C Library.  If not, see
+   License along with the GNU C Library; if not, see
    <https://www.gnu.org/licenses/>.  */
 
+#include <sysdep.h>
+
 #if IS_IN (libc)
+
 # define MEMCHR __memchr_generic
 
 /* Do not hide the generic version of memchr, we use it internally.  */
@@ -27,10 +29,10 @@
 # undef weak_alias
 # define weak_alias(a, b)
 
-/* Add a hidden definition for use within libc.so.  */
 # ifdef SHARED
+/* It doesn't make sense to send libc-internal memchr calls through a PLT.  */
 	.globl __GI_memchr; __GI_memchr = __memchr_generic
 # endif
 #endif
 
-# include "../memchr.S"
+#include "../memchr.S"

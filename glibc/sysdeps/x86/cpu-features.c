@@ -155,18 +155,11 @@ update_active (struct cpu_features *cpu_features)
   CPU_FEATURE_SET_ACTIVE (cpu_features, SHSTK);
 #endif
 
-  enum
-  {
-    os_xmm = 1,
-    os_ymm = 2,
-    os_zmm = 4
-  } os_vector_size = os_xmm;
   /* Can we call xgetbv?  */
   if (CPU_FEATURES_CPU_P (cpu_features, OSXSAVE))
     {
       unsigned int xcrlow;
       unsigned int xcrhigh;
-      CPU_FEATURE_SET_ACTIVE (cpu_features, AVX10);
       asm ("xgetbv" : "=a" (xcrlow), "=d" (xcrhigh) : "c" (0));
       /* Is YMM and XMM state usable?  */
       if ((xcrlow & (bit_YMM_state | bit_XMM_state))
@@ -175,7 +168,6 @@ update_active (struct cpu_features *cpu_features)
 	  /* Determine if AVX is usable.  */
 	  if (CPU_FEATURES_CPU_P (cpu_features, AVX))
 	    {
-	      os_vector_size |= os_ymm;
 	      CPU_FEATURE_SET (cpu_features, AVX);
 	      /* The following features depend on AVX being usable.  */
 	      /* Determine if AVX2 is usable.  */
@@ -214,7 +206,7 @@ update_active (struct cpu_features *cpu_features)
 			 | bit_ZMM16_31_state))
 	      == (bit_Opmask_state | bit_ZMM0_15_state | bit_ZMM16_31_state))
 	    {
-	      os_vector_size |= os_zmm;
+	      CPU_FEATURE_SET_ACTIVE (cpu_features, AVX10);
 	      /* Determine if AVX512F is usable.  */
 	      if (CPU_FEATURES_CPU_P (cpu_features, AVX512F))
 		{
@@ -259,20 +251,34 @@ update_active (struct cpu_features *cpu_features)
 	    }
 	}
 
-      if (CPU_FEATURES_CPU_P (cpu_features, AVX10)
-	  && cpu_features->basic.max_cpuid >= 0x24)
+      if (cpu_features->basic.max_cpuid >= 0x24)
 	{
-	  __cpuid_count (
-	      0x24, 0, cpu_features->features[CPUID_INDEX_24_ECX_0].cpuid.eax,
-	      cpu_features->features[CPUID_INDEX_24_ECX_0].cpuid.ebx,
-	      cpu_features->features[CPUID_INDEX_24_ECX_0].cpuid.ecx,
-	      cpu_features->features[CPUID_INDEX_24_ECX_0].cpuid.edx);
-	  if (os_vector_size & os_xmm)
-	    CPU_FEATURE_SET_ACTIVE (cpu_features, AVX10_XMM);
-	  if (os_vector_size & os_ymm)
-	    CPU_FEATURE_SET_ACTIVE (cpu_features, AVX10_YMM);
-	  if (os_vector_size & os_zmm)
-	    CPU_FEATURE_SET_ACTIVE (cpu_features, AVX10_ZMM);
+	  __cpuid_count
+	    (0x24, 0,
+	     cpu_features->features[CPUID_INDEX_24_ECX_0].cpuid.eax,
+	     cpu_features->features[CPUID_INDEX_24_ECX_0].cpuid.ebx,
+	     cpu_features->features[CPUID_INDEX_24_ECX_0].cpuid.ecx,
+	     cpu_features->features[CPUID_INDEX_24_ECX_0].cpuid.edx);
+
+	  if (cpu_features->features[CPUID_INDEX_24_ECX_0].cpuid.eax != 0)
+	    __cpuid_count
+	      (0x24, 1,
+	       cpu_features->features[CPUID_INDEX_24_ECX_1].cpuid.eax,
+	       cpu_features->features[CPUID_INDEX_24_ECX_1].cpuid.ebx,
+	       cpu_features->features[CPUID_INDEX_24_ECX_1].cpuid.ecx,
+	       cpu_features->features[CPUID_INDEX_24_ECX_1].cpuid.edx);
+
+	  if (CPU_FEATURE_ACTIVE_P (cpu_features, AVX10))
+	    {
+	      CPU_FEATURE_SET_ACTIVE (cpu_features, AVX10_VERSION);
+	      /* NB: These feature bits were from the earlier version of
+		 AVX10 specification.  All processors supporting Intel
+		 AVX10 support for all vector lengths.  These bits are
+		 reserved now and should be 1.  */
+	      CPU_FEATURE_SET_ACTIVE (cpu_features, AVX10_XMM);
+	      CPU_FEATURE_SET_ACTIVE (cpu_features, AVX10_YMM);
+	      CPU_FEATURE_SET_ACTIVE (cpu_features, AVX10_ZMM);
+	    }
 	}
 
       /* Are XTILECFG and XTILEDATA states usable?  */
@@ -300,7 +306,6 @@ update_active (struct cpu_features *cpu_features)
       CPU_FEATURE_SET_ACTIVE (cpu_features, XSAVEOPT);
       CPU_FEATURE_SET_ACTIVE (cpu_features, XSAVEC);
       CPU_FEATURE_SET_ACTIVE (cpu_features, XGETBV_ECX_1);
-      CPU_FEATURE_SET_ACTIVE (cpu_features, XFD);
 
       /* For _dl_runtime_resolve, set xsave_state_size to xsave area
 	 size + integer register save size and align it to 64 bytes.  */
@@ -382,6 +387,19 @@ update_active (struct cpu_features *cpu_features)
 		    }
 		}
 	    }
+	}
+
+      if (cpu_features->basic.max_cpuid >= 0x29)
+	{
+	  __cpuid_count
+	    (0x29, 0,
+	     cpu_features->features[CPUID_INDEX_29_ECX_0].cpuid.eax,
+	     cpu_features->features[CPUID_INDEX_29_ECX_0].cpuid.ebx,
+	     cpu_features->features[CPUID_INDEX_29_ECX_0].cpuid.ecx,
+	     cpu_features->features[CPUID_INDEX_29_ECX_0].cpuid.edx);
+
+	  if (CPU_FEATURE_ACTIVE_P (cpu_features, APX_F))
+	    CPU_FEATURE_SET_ACTIVE (cpu_features, APX_NCI_NDD_NF);
 	}
     }
 
@@ -769,6 +787,20 @@ init_cpu_features (struct cpu_features *cpu_features)
       cpu_features->preferred[index_arch_Avoid_Non_Temporal_Memset]
 	  &= ~bit_arch_Avoid_Non_Temporal_Memset;
 
+      /* Enable page unrolled large implementation to remain consistent
+	 with glibc 2.34 and earlier. Thus far all benchmarks on Intel Bigcore
+	 hardware suggest the large implementation is equal to or more
+	 performant than the standard large memmove implementation.
+	 However, since the page-unrolled implementation is less
+	 standard/obvious, it may not receive as much optimization
+	 attention from hardware implementors, so we should continue to
+	 benchmark new hardware to ensure this is the right decision.
+	 Note: As of writing this, there have been no benchmarks indicating the
+	 page-unrolled implementation is prefered on Atom processors. We keep
+	 enabled in the interest of remaining consistent with glibc 2.34.  */
+      cpu_features->preferred[index_arch_Prefer_Page_Unrolled_Large_Copy]
+	  |= bit_arch_Prefer_Page_Unrolled_Large_Copy;
+
       enum intel_microarch microarch = INTEL_UNKNOWN;
       if (family == 0x06)
 	{
@@ -924,6 +956,11 @@ disable_tsx:
 	case INTEL_BIGCORE_HASWELL:
 	case INTEL_BIGCORE_BROADWELL:
 	  cpu_features->cachesize_non_temporal_divisor = 8;
+	  /* Benchmarks indicate page unrolled large implementation
+	 performs better than standard copy loop on HSW (and
+	 presumably SnB).  */
+	  cpu_features->preferred[index_arch_Prefer_Page_Unrolled_Large_Copy]
+	      |= bit_arch_Prefer_Page_Unrolled_Large_Copy;
 	  goto default_tuning;
 
 	  /* Newer Bigcore microarch (larger non-temporal store
@@ -944,6 +981,11 @@ disable_tsx:
 	case INTEL_BIGCORE_ICELAKE:
 	case INTEL_BIGCORE_TIGERLAKE:
 	case INTEL_BIGCORE_ROCKETLAKE:
+	  /* Benchmarks indicate page unrolled large implementation
+	 performs better than standard copy loop on Skylake/SKX/ICX.  */
+	  cpu_features->preferred[index_arch_Prefer_Page_Unrolled_Large_Copy]
+	      |= bit_arch_Prefer_Page_Unrolled_Large_Copy;
+	  [[fallthrough]];
 	case INTEL_BIGCORE_RAPTORLAKE:
 	case INTEL_BIGCORE_METEORLAKE:
 	case INTEL_BIGCORE_LUNARLAKE:
@@ -1008,6 +1050,12 @@ disable_tsx:
 	hardware.  */
       cpu_features->preferred[index_arch_Avoid_Non_Temporal_Memset]
 	  &= ~bit_arch_Avoid_Non_Temporal_Memset;
+
+      /* Prefer EVEX512 string/memory variants on AMD Zen5 (Family 0x1A)
+         when AVX-512 is usable. */
+      if (family == 0x1A && CPU_FEATURE_USABLE_P (cpu_features, AVX512F))
+          cpu_features->preferred[index_arch_Prefer_EVEX512]
+            |= bit_arch_Prefer_EVEX512;
 
       if (CPU_FEATURE_USABLE_P (cpu_features, AVX))
 	{
@@ -1129,7 +1177,7 @@ disable_tsx:
 	  cpu_features->preferred[index_arch_AVX_Fast_Unaligned_Load]
 	    &= ~bit_arch_AVX_Fast_Unaligned_Load;
 	}
-      else if (model == 0x7)
+      else if (model == 0x7 || model == 0x8)
 	{
 	  /* Benchmarks indicate evex can be more profitable on Hygon
 	     hardware than AVX512.  */
@@ -1186,7 +1234,6 @@ no_cpuid:
       CPU_FEATURE_UNSET (cpu_features, XSAVEOPT);
       CPU_FEATURE_UNSET (cpu_features, XSAVEC);
       CPU_FEATURE_UNSET (cpu_features, XGETBV_ECX_1);
-      CPU_FEATURE_UNSET (cpu_features, XFD);
 
       disable_xsave_features = true;
     }

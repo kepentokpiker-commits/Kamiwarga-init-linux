@@ -71,6 +71,7 @@ tests += \
   tst-basic5 \
   tst-basic6 \
   tst-basic7 \
+  tst-bug24963 \
   tst-call-once \
   tst-cancel-self \
   tst-cancel-self-cancelstate \
@@ -203,6 +204,7 @@ tests += \
   tst-once2 \
   tst-once3 \
   tst-once4 \
+  tst-once5 \
   tst-pt-align \
   tst-pt-align3 \
   tst-pt-popen1 \
@@ -523,6 +525,16 @@ tests += \
   # tests
 endif
 
+LDLIBS-tst-once5 = -lstdc++
+ifeq (,$(CXX))
+# This test requires a C++ compiler and runtime.
+tests-unsupported += tst-once5
+endif
+
+# sysd-rules only has rules for C and assembly sources, so find the C++
+# test sources in this directory through vpath.
+vpath %.cc $(..)sysdeps/pthread
+
 CFLAGS-tst-oncex3.c += -fexceptions
 CFLAGS-tst-oncex4.c += -fexceptions
 CFLAGS-tst-oncey3.c += -fno-exceptions -fno-asynchronous-unwind-tables
@@ -545,6 +557,6 @@ LDFLAGS-tst-stack2-mod.so = -Wl,-z,execstack
 ifeq ($(have-no-error-execstack),yes)
 LDFLAGS-tst-stack2-mod.so += -Wl,--no-error-execstack
 endif
-tst-stack2-ENV = GLIBC_TUNABLES=glibc.rtld.execstack=2
+tst-stack2-TUNABLES += glibc.rtld.execstack=2
 
 endif

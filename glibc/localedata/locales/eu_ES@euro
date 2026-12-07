@@ -21,7 +21,7 @@ title      "Basque language locale for Spain with Euro"
 source     "Free Software Foundation, Inc."
 address    "https:////www.gnu.org//software//libc//"
 contact    ""
-email      "bug-glibc-locales@gnu.org"
+email      "libc-alpha@sourceware.org"
 tel        ""
 fax        ""
 language   "Basque"
@@ -65,9 +65,9 @@ positive_sign        ""
 negative_sign        "-"
 int_frac_digits      0
 frac_digits          0
-p_cs_precedes        1
+p_cs_precedes        0
 p_sep_by_space       1
-n_cs_precedes        1
+n_cs_precedes        0
 n_sep_by_space       1
 p_sign_posn          1
 n_sign_posn          1

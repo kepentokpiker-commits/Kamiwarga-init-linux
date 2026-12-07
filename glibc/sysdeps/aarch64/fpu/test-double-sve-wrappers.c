@@ -25,21 +25,30 @@
    predication.  */
 #define SVE_VECTOR_WRAPPER(scalar_func, vector_func)                          \
   extern VEC_TYPE vector_func (VEC_TYPE, svbool_t);                           \
+  static void                                                                 \
+  CONCAT (scalar_func, _call) (const FLOAT *a, FLOAT *r)                      \
+  {                                                                           \
+    svbool_t pg = svptrue_b64 ();                                             \
+    svst1_f64 (pg, r, vector_func (svld1_f64 (pg, a), pg));                   \
+  }                                                                           \
   FLOAT scalar_func (FLOAT x)                                                 \
   {                                                                           \
-    VEC_TYPE mx = svdup_n_f64 (x);                                            \
-    VEC_TYPE mr = vector_func (mx, svptrue_b64 ());                           \
-    return svlastb_f64 (svptrue_b64 (), mr);                                  \
+    return mathvec_run_f (CONCAT (scalar_func, _call), x, VEC_LEN);           \
   }
 
 #define SVE_VECTOR_WRAPPER_ff(scalar_func, vector_func)                       \
   extern VEC_TYPE vector_func (VEC_TYPE, VEC_TYPE, svbool_t);                 \
+  static void                                                                 \
+  CONCAT (scalar_func, _call) (const FLOAT *a, const FLOAT *b, FLOAT *r)      \
+  {                                                                           \
+    svbool_t pg = svptrue_b64 ();                                             \
+    VEC_TYPE mx = svld1_f64 (pg, a);                                          \
+    VEC_TYPE my = svld1_f64 (pg, b);                                          \
+    svst1_f64 (pg, r, vector_func (mx, my, pg));                              \
+  }                                                                           \
   FLOAT scalar_func (FLOAT x, FLOAT y)                                        \
   {                                                                           \
-    VEC_TYPE mx = svdup_n_f64 (x);                                            \
-    VEC_TYPE my = svdup_n_f64 (y);                                            \
-    VEC_TYPE mr = vector_func (mx, my, svptrue_b64 ());                       \
-    return svlastb_f64 (svptrue_b64 (), mr);                                  \
+    return mathvec_run_ff (CONCAT (scalar_func, _call), x, y, VEC_LEN);       \
   }
 
 SVE_VECTOR_WRAPPER (acos_sve, _ZGVsMxv_acos)
@@ -73,6 +82,7 @@ SVE_VECTOR_WRAPPER (log1p_sve, _ZGVsMxv_log1p)
 SVE_VECTOR_WRAPPER (log2_sve, _ZGVsMxv_log2)
 SVE_VECTOR_WRAPPER (log2p1_sve, _ZGVsMxv_log2p1)
 SVE_VECTOR_WRAPPER_ff (pow_sve, _ZGVsMxvv_pow)
+SVE_VECTOR_WRAPPER_ff (powr_sve, _ZGVsMxvv_powr)
 SVE_VECTOR_WRAPPER (rsqrt_sve, _ZGVsMxv_rsqrt)
 SVE_VECTOR_WRAPPER (sin_sve, _ZGVsMxv_sin)
 SVE_VECTOR_WRAPPER (sinh_sve, _ZGVsMxv_sinh)

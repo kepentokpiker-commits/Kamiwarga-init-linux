@@ -259,13 +259,13 @@ CFLAGS-sem_clockwait.c = -fexceptions -fasynchronous-unwind-tables
 
 CFLAGS-futex-internal.c += -fexceptions -fasynchronous-unwind-tables
 
-LDLIBS-tst-once5 = -lstdc++
 CFLAGS-tst-thread_local1.o = -std=gnu++11
 LDLIBS-tst-thread_local1 = -lstdc++
 CFLAGS-tst-thread-exit-clobber.o = -std=gnu++11
 LDLIBS-tst-thread-exit-clobber = -lstdc++
 CFLAGS-tst-minstack-throw.o = -std=gnu++11
 LDLIBS-tst-minstack-throw = -lstdc++
+LDLIBS-tst-dl-debug-tid = $(libdl)
 
 tests = \
   tst-attr2 \
@@ -282,6 +282,7 @@ tests = \
   tst-cleanup5 \
   tst-cond26 \
   tst-context1 \
+  tst-deadlk \
   tst-default-attr \
   tst-dlsym1 \
   tst-exec4 \
@@ -310,7 +311,7 @@ tests = \
   tst-mutexpi10 \
   tst-mutexpi11 \
   tst-mutexpi12 \
-  tst-once5 \
+  tst-mutexpp11 \
   tst-pthread-affinity-inheritance \
   tst-pthread-attr-affinity \
   tst-pthread-attr-affinity-fail \
@@ -325,6 +326,9 @@ tests = \
   tst-pthread_exit-nothreads-static \
   tst-pthread_gettid_np \
   tst-robust-fork \
+  tst-robust-notrecoverable-wake \
+  tst-robust-trylock-notrecoverable \
+  tst-robust12 \
   tst-robustpi1 \
   tst-robustpi2 \
   tst-robustpi3 \
@@ -349,6 +353,7 @@ tests = \
   tst-rwlock22 \
   tst-sched1 \
   tst-sem17 \
+  tst-setuid-eagain \
   tst-signal3 \
   tst-stack2 \
   tst-stack3 \
@@ -485,6 +490,7 @@ modules-names = \
   tst-audit-threads-mod2 \
   tst-compat-forwarder-mod \
   tst-stack4mod \
+  tst-tls-debug-mod \
   tst-tls3mod \
   tst-tls5mod \
   tst-tls5moda \
@@ -589,7 +595,6 @@ tests-unsupported += \
   tst-cancel24 \
   tst-cancel24-static \
   tst-minstack-throw \
-  tst-once5 \
   tst-thread-exit-clobber \
   # tests-unsupported
 endif
@@ -710,7 +715,8 @@ tst-stackguard1-ARGS = --command "$(host-test-program-cmd) --child"
 tst-stackguard1-static-ARGS = --command "$(objpfx)tst-stackguard1-static --child"
 
 ifeq ($(run-built-tests),yes)
-$(objpfx)tst-dl-debug-tid.out: tst-dl-debug-tid.sh $(objpfx)tst-dl-debug-tid
+$(objpfx)tst-dl-debug-tid.out: tst-dl-debug-tid.sh $(objpfx)tst-dl-debug-tid \
+			 $(objpfx)tst-tls-debug-mod.so
 	$(SHELL) $< $(common-objpfx) '$(test-wrapper-env)' '$(rtld-prefix)' \
 	  '$(run-program-env)' \
 	  $(objpfx)tst-dl-debug-tid > $@; $(evaluate-test)
@@ -735,12 +741,9 @@ tst-audit-threads-ENV = LD_AUDIT=$(objpfx)tst-audit-threads-mod1.so
 tst-setuid1-static-ENV = \
   LD_LIBRARY_PATH=$(ld-library-path):$(common-objpfx)elf:$(common-objpfx)nss
 
-tst-pthread-proc-maps-ENV = \
-  GLIBC_TUNABLES=glibc.malloc.arena_max=8:glibc.malloc.mmap_threshold=1024
-tst-pthread-proc-maps-ARGS = 8
-
-# The tests here better do not run in parallel.
-ifeq ($(run-built-tests),yes)
+# The tests here better do not run in parallel, unless serialize-tests is
+# cleared (make check-parallel).
+ifeq (yes-yes,$(run-built-tests)-$(serialize-tests))
 ifneq ($(filter %tests,$(MAKECMDGOALS)),)
 .NOTPARALLEL:
 endif

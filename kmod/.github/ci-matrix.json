@@ -1,0 +1,77 @@
+[
+  {
+    "base": "docker.io/library/alpine:latest",
+    "tag": "alpine-latest",
+    "build-variants": [
+      {
+        "meson_setup": "-Db_sanitize=none",
+        "only_bits": "64",
+        "modules_makeflags": "-j1"
+      }
+    ]
+  },
+  {
+    "base": "docker.io/library/archlinux:multilib-devel",
+    "tag": "archlinux-multilib-devel",
+    "build-variants": [
+      {},
+      {
+        "only_bits": "64",
+        "only_compiler": "clang",
+        "custom": "lld-as-linker",
+        "linker": "lld"
+      },
+      {
+        "meson_setup": "-Dmoduledir=/usr/lib/modules",
+        "only_bits": "64",
+        "only_compiler": "gcc",
+        "custom": "usr-moduledir"
+      },
+      {
+        "meson_setup": "-Dmoduledir=/kernel-modules",
+        "only_bits": "64",
+        "only_compiler": "gcc",
+        "custom": "custom-moduledir"
+      }
+    ]
+  },
+  {
+    "base": "docker.io/library/debian:trixie-slim",
+    "tag": "debian-trixie-slim",
+    "build-variants": [
+      {}
+    ]
+  },
+  {
+    "base": "docker.io/library/debian:unstable",
+    "tag": "debian-unstable",
+    "build-variants": [
+      {}
+    ]
+  },
+  {
+    "base": "docker.io/library/fedora:latest",
+    "tag": "fedora-latest",
+    "build-variants": [
+      {
+        "only_bits": "64"
+      }
+    ]
+  },
+  {
+    "base": "docker.io/library/ubuntu:24.04",
+    "tag": "ubuntu-24.04",
+    "build-variants": [
+      {
+        "meson_setup": "-Dmbedtls=disabled"
+      }
+    ]
+  },
+  {
+    "base": "docker.io/library/ubuntu:26.04",
+    "tag": "ubuntu-26.04",
+    "build-variants": [
+      {}
+    ]
+  }
+]

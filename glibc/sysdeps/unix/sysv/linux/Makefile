@@ -81,10 +81,12 @@ sysdep_routines += \
   inotify_init \
   lxstat \
   lxstat64 \
+  memfd_secret \
   mlock2 \
   mremap \
   open_by_handle_at \
   personality \
+  pkey_alloc \
   pkey_get \
   pkey_mprotect \
   pkey_set \
@@ -108,12 +110,18 @@ sysdep_routines += \
   timerfd_settime \
   umount \
   umount2 \
+  unshare \
   vmsplice \
   xmknod \
   xmknodat \
   xstat \
   xstat64 \
   # sysdep_routines
+
+# Called during static library initialization, so turn stack-protection
+# off for non-shared builds.
+CFLAGS-setvmaname.o = $(no-stack-protector)
+CFLAGS-setvmaname.op = $(no-stack-protector)
 
 CFLAGS-gethostid.c = -fexceptions
 CFLAGS-tee.c = -fexceptions -fasynchronous-unwind-tables
@@ -129,6 +137,7 @@ CFLAGS-test-errno-linux.c += $(no-fortify-source)
 
 sysdep_headers += \
   bits/a.out.h \
+  bits/cloexec.h \
   bits/epoll.h \
   bits/eventfd.h \
   bits/inotify.h \
@@ -167,11 +176,14 @@ sysdep_headers += \
   sys/epoll.h \
   sys/eventfd.h \
   sys/fanotify.h \
+  sys/file_attr.h \
   sys/fsuid.h \
   sys/inotify.h \
+  sys/ioprio.h \
   sys/kd.h \
   sys/klog.h \
   sys/mount.h \
+  sys/nsfs.h \
   sys/pci.h \
   sys/personality.h \
   sys/pidfd.h \
@@ -189,6 +201,7 @@ sysdep_headers += \
 tests += \
   test-errno-linux \
   tst-adjtimex \
+  tst-cachestat \
   tst-clock_adjtime \
   tst-clone \
   tst-clone2 \
@@ -197,12 +210,17 @@ tests += \
   tst-epoll \
   tst-epoll-ioctls \
   tst-fanotify \
+  tst-fchroot \
   tst-fdopendir-o_path \
+  tst-file_attr \
   tst-getauxval \
   tst-gettid \
   tst-gettid-kill \
+  tst-ioprio \
   tst-linux-mremap1 \
+  tst-listns \
   tst-memfd_create \
+  tst-memfd_secret \
   tst-misalign-clone \
   tst-mlock2 \
   tst-mount \
@@ -221,6 +239,7 @@ tests += \
   tst-prctl \
   tst-process_mrelease \
   tst-quota \
+  tst-quotactl_fd \
   tst-rlimit-infinity \
   tst-sched-affinity-inheritance \
   tst-sched_setattr \
@@ -229,6 +248,7 @@ tests += \
   tst-sigtimedwait \
   tst-sync_file_range \
   tst-syscall-restart \
+  tst-syscall-upper-bits \
   tst-sysconf-iov_max \
   tst-sysvmsg-linux \
   tst-sysvsem-linux \
@@ -237,6 +257,7 @@ tests += \
   tst-timerfd \
   tst-ttyname-direct \
   tst-ttyname-namespace \
+  tst-xattrat \
   # tests
 
 # process_madvise requires CAP_SYS_ADMIN.
@@ -295,6 +316,13 @@ tests-internal += \
   # tests-internal
 tests-static += \
   $(tests-clone-internal) \
+  # tests-static
+
+tests-internal += \
+  tst-procutils \
+  # tests-internal
+tests-static += \
+  tst-procutils \
   # tests-static
 
 CFLAGS-tst-sigcontext-get_pc.c = -fasynchronous-unwind-tables
@@ -412,8 +440,8 @@ $(objpfx)tst-sched-consts.out: ../sysdeps/unix/sysv/linux/tst-sched-consts.py
 	  < /dev/null > $@ 2>&1; $(evaluate-test)
 $(objpfx)tst-sched-consts.out: $(sysdeps-linux-python-deps)
 
-tst-rseq-disable-ENV = GLIBC_TUNABLES=glibc.pthread.rseq=0
-tst-rseq-disable-static-ENV = GLIBC_TUNABLES=glibc.pthread.rseq=0
+tst-rseq-disable-TUNABLES += glibc.pthread.rseq=0
+tst-rseq-disable-static-TUNABLES += glibc.pthread.rseq=0
 
 endif # $(subdir) == misc
 
@@ -431,6 +459,7 @@ sysdep_headers += \
   # sysdep_headers
 
 tests += \
+  tst-tcgetattr-stack \
   tst-termios-linux \
   # tests
 endif
@@ -454,6 +483,17 @@ tests += \
 endif
 
 ifeq ($(subdir),signal)
+sysdep_routines += \
+  raise_direct \
+  # sysdep_routines
+
+# Called during static library initialization, so turn stack-protection
+# off for non-shared builds.
+CFLAGS-raise.o = $(no-stack-protector)
+CFLAGS-raise.op = $(no-stack-protector)
+CFLAGS-raise_direct.o = $(no-stack-protector)
+CFLAGS-raise_direct.op = $(no-stack-protector)
+
 tests-special += \
   $(objpfx)tst-signal-numbers.out \
   # tests-special
@@ -476,7 +516,6 @@ ifeq ($(subdir),socket)
 sysdep_headers += \
   bits/socket-constants.h \
   net/ethernet.h \
-  net/if_arp.h \
   net/if_packet.h \
   net/if_ppp.h \
   net/if_shaper.h \
@@ -672,6 +711,7 @@ endif
 
 ifeq ($(subdir),elf)
 dl-routines += \
+  dl-map-segment-align \
   dl-rseq-symbols \
   # dl-routines
 
@@ -693,9 +733,17 @@ install-bin += \
 
 $(objpfx)pldd: $(objpfx)xmalloc.o
 
-tests += tst-rseq-tls-range tst-rseq-tls-range-4096
-tests-static += tst-rseq-tls-range-static tst-rseq-tls-range-4096-static
-modules-names += tst-rseq-tls-range-mod
+tests += \
+  tst-rseq-tls-range \
+  tst-rseq-tls-range-4096 \
+# tests
+tests-static += \
+  tst-rseq-tls-range-4096-static \
+  tst-rseq-tls-range-static \
+# tests-static
+modules-names += \
+  tst-rseq-tls-range-mod \
+# modules-names
 CFLAGS-tst-rseq-tls-range.c += -DMAIN_TLS_ALIGN=4
 CFLAGS-tst-rseq-tls-range-4096.c += -DMAIN_TLS_ALIGN=4096
 CFLAGS-tst-rseq-tls-range-static.c += -DMAIN_TLS_ALIGN=4
@@ -714,6 +762,214 @@ tests-special += \
   $(objpfx)tst-nolink-libc-2.out \
   # tests-special
 endif
+
+# THP-PAGE-SIZE is the largest PMD transparent huge page size the ABI supports
+# that does not exceed MAX_THP_PAGESIZE.  Default to 2MB, the most common PMD
+# huge page size, and each ABIs with a different size can override it in their
+# sysdeps Makefile or set it to 0 to skip the THP tests.
+ifndef THP-PAGE-SIZE
+# Align PT_LOAD segments in THP tests to THP page size so that kernel will
+# map PIE to the address aligned to THP page size.  Default THP page size
+# to 2MB which can be overridden in Makefile in subdirectories.
+THP-PAGE-SIZE = 0x200000
+endif
+ifneq (0,$(THP-PAGE-SIZE))
+tests += \
+  tst-thp-1 \
+  tst-thp-1-pde \
+  tst-thp-1-static \
+  tst-thp-align \
+# tests
+tests-static += \
+  tst-thp-1-static \
+# tests-static
+modules-names += \
+  tst-thp-size-mod \
+# modules-names
+
+THP-PAGE-SIZE-CFLAGS = -DTHP_PAGE_SIZE=$(THP-PAGE-SIZE)
+THP-PAGE-SIZE-LDFLAGS = -Wl,-z,max-page-size=$(THP-PAGE-SIZE)
+
+# -Wl,-z,max-page-size=$(THP-PAGE-SIZE) alone doesn't work for PDE when
+# text-segment address is lower than the maximum page size:
+# https://sourceware.org/bugzilla/show_bug.cgi?id=34184
+ifneq (,$(load-address-ldflag))
+LOAD-THP-ADDRESS-LDFLAGS = $(load-address-ldflag)=$(THP-PAGE-SIZE)
+endif
+
+LDFLAGS-tst-thp-size-mod.so = -Wl,-z,noseparate-code \
+			      $(THP-PAGE-SIZE-LDFLAGS)
+tst-thp-align-TUNABLES += glibc.elf.thp=1
+$(objpfx)tst-thp-align.out: $(objpfx)tst-thp-size-mod.so
+
+tests += \
+  tst-thp-1-no-s-code \
+  tst-thp-1-no-s-code-pde \
+  tst-thp-1-no-s-code-static \
+# tests
+tests-static += \
+  tst-thp-1-no-s-code-static \
+# tests-static
+
+ifeq (yes,$(with-lld))
+# -z noseparate-code is a nop for lld.  It doesn't create an executable
+# segment placed at 0 file offset.
+test-xfail-tst-thp-1-no-s-code = yes
+test-xfail-tst-thp-1-no-s-code-pde = yes
+test-xfail-tst-thp-1-no-s-code-static = yes
+endif
+
+LDFLAGS-tst-thp-1 = -Wl,-z,separate-code $(THP-PAGE-SIZE-LDFLAGS)
+ifneq (yes,$(build-pie-default))
+LDFLAGS-tst-thp-1 += $(LOAD-THP-ADDRESS-LDFLAGS)
+endif
+LDFLAGS-tst-thp-1-pde = -Wl,-z,separate-code $(THP-PAGE-SIZE-LDFLAGS) \
+			$(LOAD-THP-ADDRESS-LDFLAGS)
+LDFLAGS-tst-thp-1-static = -Wl,-z,separate-code $(THP-PAGE-SIZE-LDFLAGS)
+ifneq (yes,$(enable-static-pie))
+LDFLAGS-tst-thp-1-static += $(LOAD-THP-ADDRESS-LDFLAGS)
+endif
+LDFLAGS-tst-thp-1-no-s-code = -Wl,-z,noseparate-code \
+			      $(THP-PAGE-SIZE-LDFLAGS)
+ifneq (yes,$(build-pie-default))
+LDFLAGS-tst-thp-1-no-s-code += $(LOAD-THP-ADDRESS-LDFLAGS)
+endif
+LDFLAGS-tst-thp-1-no-s-code-pde = -Wl,-z,noseparate-code \
+				  $(THP-PAGE-SIZE-LDFLAGS) \
+				  $(LOAD-THP-ADDRESS-LDFLAGS)
+LDFLAGS-tst-thp-1-no-s-code-static = -Wl,-z,noseparate-code \
+				     $(THP-PAGE-SIZE-LDFLAGS)
+ifneq (yes,$(enable-static-pie))
+LDFLAGS-tst-thp-1-no-s-code-static += $(LOAD-THP-ADDRESS-LDFLAGS)
+endif
+
+ASFLAGS-tst-thp-size.S = $(THP-PAGE-SIZE-CFLAGS)
+
+$(objpfx)tst-thp-1-no-s-code: $(objpfx)tst-thp-size.o
+$(objpfx)tst-thp-1-no-s-code-pde: $(objpfx)tst-thp-size.o
+$(objpfx)tst-thp-1-no-s-code-static: $(objpfx)tst-thp-size.o
+
+tst-thp-1-no-s-code-TUNABLES += glibc.elf.thp=1
+tst-thp-1-no-s-code-pde-TUNABLES += glibc.elf.thp=1
+tst-thp-1-no-s-code-static-TUNABLES += glibc.elf.thp=1
+
+tst-thp-1-no-s-code-pde-no-pie = yes
+
+tst-thp-1-TUNABLES += glibc.elf.thp=1
+tst-thp-1-pde-TUNABLES += glibc.elf.thp=1
+tst-thp-1-static-TUNABLES += glibc.elf.thp=1
+
+$(objpfx)tst-thp-1: $(objpfx)tst-thp-size.o
+$(objpfx)tst-thp-1-pde: $(objpfx)tst-thp-size.o
+$(objpfx)tst-thp-1-static: $(objpfx)tst-thp-size.o
+
+tst-thp-1-pde-no-pie = yes
+
+# Don't run strace tests for cross-compiling.
+ifeq (no,$(cross-compiling))
+thp-kernel-status = $(shell grep madvise /sys/kernel/mm/transparent_hugepage/enabled)
+# Verify that madvise is called with MADV_HUGEPAGE when THP is enabled
+# under madvise THP kernel.
+ifneq ($(findstring [madvise],$(thp-kernel-status)),)
+tests-special += \
+  $(objpfx)strace-tst-thp-1-disabled.out \
+  $(objpfx)strace-tst-thp-1-enabled.out \
+  $(objpfx)strace-tst-thp-1-pde-disabled.out \
+  $(objpfx)strace-tst-thp-1-pde-enabled.out \
+  $(objpfx)strace-tst-thp-1-static-disabled.out \
+  $(objpfx)strace-tst-thp-1-static-enabled.out \
+  $(objpfx)strace-tst-thp-align-default.out \
+  $(objpfx)strace-tst-thp-align-disabled.out \
+  $(objpfx)strace-tst-thp-align-enabled.out \
+# tests-special
+
+ifeq (yes,$(build-hardcoded-path-in-tests))
+strace-test-via-rtld-prefix =
+else
+strace-test-via-rtld-prefix = $(rtld-prefix)
+endif
+
+$(objpfx)strace-tst-thp-1-enabled.out: \
+  $(..)sysdeps/unix/sysv/linux/strace-tst-thp.sh $(objpfx)ld.so \
+  $(objpfx)tst-thp-1
+	$(SHELL) $< '$(strace-test-via-rtld-prefix)' \
+		'$(test-wrapper-env)' \
+		'$(run-program-env) GLIBC_TUNABLES=glibc.elf.thp=1:glibc.malloc.hugetlb=0' \
+		$(objpfx)tst-thp-1 > $@; \
+	  $(evaluate-test)
+
+$(objpfx)strace-tst-thp-1-disabled.out: \
+  $(..)sysdeps/unix/sysv/linux/strace-tst-thp.sh $(objpfx)ld.so \
+  $(objpfx)tst-thp-1
+	$(SHELL) $< '$(strace-test-via-rtld-prefix)' \
+		'$(test-wrapper-env)' \
+		'$(run-program-env) GLIBC_TUNABLES=glibc.elf.thp=0:glibc.malloc.hugetlb=0' \
+		$(objpfx)tst-thp-1 > $@; \
+	  $(evaluate-test)
+
+$(objpfx)strace-tst-thp-1-pde-enabled.out: \
+  $(..)sysdeps/unix/sysv/linux/strace-tst-thp.sh $(objpfx)ld.so \
+  $(objpfx)tst-thp-1-pde
+	$(SHELL) $< '$(strace-test-via-rtld-prefix)' \
+		'$(test-wrapper-env)' \
+		'$(run-program-env) GLIBC_TUNABLES=glibc.elf.thp=1:glibc.malloc.hugetlb=0' \
+		$(objpfx)tst-thp-1-pde > $@; \
+	  $(evaluate-test)
+
+$(objpfx)strace-tst-thp-1-pde-disabled.out: \
+  $(..)sysdeps/unix/sysv/linux/strace-tst-thp.sh $(objpfx)ld.so \
+  $(objpfx)tst-thp-1-pde
+	$(SHELL) $< '$(strace-test-via-rtld-prefix)' \
+		'$(test-wrapper-env)' \
+		'$(run-program-env) GLIBC_TUNABLES=glibc.elf.thp=0:glibc.malloc.hugetlb=0' \
+		$(objpfx)tst-thp-1-pde > $@; \
+	  $(evaluate-test)
+
+$(objpfx)strace-tst-thp-1-static-enabled.out: \
+  $(..)sysdeps/unix/sysv/linux/strace-tst-thp.sh \
+  $(objpfx)tst-thp-1-static
+	$(SHELL) $< '' '$(test-wrapper-env)' \
+		'$(run-program-env) GLIBC_TUNABLES=glibc.elf.thp=1:glibc.malloc.hugetlb=0' \
+		$(objpfx)tst-thp-1-static > $@; \
+	  $(evaluate-test)
+
+$(objpfx)strace-tst-thp-1-static-disabled.out: \
+  $(..)sysdeps/unix/sysv/linux/strace-tst-thp.sh \
+  $(objpfx)tst-thp-1-static
+	$(SHELL) $< '' '$(test-wrapper-env)' \
+		'$(run-program-env) GLIBC_TUNABLES=glibc.elf.thp=0:glibc.malloc.hugetlb=0' \
+		$(objpfx)tst-thp-1-static > $@; \
+	  $(evaluate-test)
+
+$(objpfx)strace-tst-thp-align-default.out: \
+  $(..)sysdeps/unix/sysv/linux/strace-tst-thp.sh $(objpfx)ld.so \
+  $(objpfx)tst-thp-align $(objpfx)tst-thp-size-mod.so
+	$(SHELL) $< '$(strace-test-via-rtld-prefix)' \
+		'$(test-wrapper-env)' \
+		'$(run-program-env) GLIBC_TUNABLES=glibc.malloc.hugetlb=0' \
+		$(objpfx)tst-thp-align > $@; \
+	  $(evaluate-test)
+
+$(objpfx)strace-tst-thp-align-enabled.out: \
+  $(..)sysdeps/unix/sysv/linux/strace-tst-thp.sh $(objpfx)ld.so \
+  $(objpfx)tst-thp-align $(objpfx)tst-thp-size-mod.so
+	$(SHELL) $< '$(strace-test-via-rtld-prefix)' \
+		'$(test-wrapper-env)' \
+		'$(run-program-env) GLIBC_TUNABLES=glibc.elf.thp=1:glibc.malloc.hugetlb=0' \
+		$(objpfx)tst-thp-align > $@; \
+	  $(evaluate-test)
+
+$(objpfx)strace-tst-thp-align-disabled.out: \
+  $(..)sysdeps/unix/sysv/linux/strace-tst-thp.sh $(objpfx)ld.so \
+  $(objpfx)tst-thp-align $(objpfx)tst-thp-size-mod.so
+	$(SHELL) $< '$(strace-test-via-rtld-prefix)' \
+		'$(test-wrapper-env)' \
+		'$(run-program-env) GLIBC_TUNABLES=glibc.elf.thp=0:glibc.malloc.hugetlb=0' \
+		$(objpfx)tst-thp-align > $@; \
+	  $(evaluate-test)
+endif # [madvise]
+endif # $(cross-compiling)
+endif # $(THP-PAGE-SIZE)
 endif # $(subdir) == elf
 
 ifeq ($(subdir),rt)

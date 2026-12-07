@@ -17,7 +17,7 @@ title      "Macedonian locale for Macedonia"
 source     ""
 address    ""
 contact    "Damjan Georgievski"
-email      "bug-glibc-locales@gnu.org"
+email      "libc-alpha@sourceware.org"
 tel        ""
 fax        ""
 language   "Macedonian"
@@ -89,6 +89,7 @@ t_fmt_ampm ""
 date_fmt "%a, %d %b %H:%M:%S %Z %Y"
 week 7;19971130;1
 first_weekday 2
+first_workday 2
 END LC_TIME
 
 LC_MONETARY

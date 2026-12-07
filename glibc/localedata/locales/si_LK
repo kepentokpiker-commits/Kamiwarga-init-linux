@@ -15,7 +15,7 @@ title      "Sinhala language locale for Sri Lanka"
 source     "Lanka Linux User Group (LKLUG) www.lug.lk, sinhala.linux.lk"
 address    ""
 contact    ""
-email      "libc-locales@sourceware.org"
+email      "libc-alpha@sourceware.org"
 tel        ""
 fax        ""
 language   "Sinhala"
@@ -193,6 +193,7 @@ date_fmt     "%Y %B %e වැනි %A %H:%M:%S %z"
 %
 week 7;19971130;1
 first_weekday 2
+first_workday 2
 END LC_TIME
 
 

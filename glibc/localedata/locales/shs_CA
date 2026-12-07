@@ -29,7 +29,7 @@ title      "Shuswap locale for Canada"
 source     "Neskie Manuel"
 address    "745 Ska-Hiish Dr, Chase BC V0E 1M3"
 contact    ""
-email      "bug-glibc-locales@gnu.org"
+email      "libc-alpha@sourceware.org"
 tel        ""
 fax        ""
 language   "Shuswap"
@@ -126,8 +126,9 @@ d_fmt      "%d//%m//%y"
 t_fmt      "%r"
 am_pm      "AM";"PM"
 t_fmt_ampm "%I:%M:%S %p"
-%  FIXME: found in CLDR
 week 7;19971130;1
+first_weekday 1
+first_workday 2
 END LC_TIME
 
 LC_MESSAGES

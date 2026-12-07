@@ -1,5 +1,5 @@
-/* Multiple versions of memchr. AARCH64 version.
-   Copyright (C) 2018-2026 Free Software Foundation, Inc.
+/* Multiple versions of memchr. AArch64 version.
+   Copyright (C) 2026 Free Software Foundation, Inc.
    This file is part of the GNU C Library.
 
    The GNU C Library is free software; you can redistribute it and/or
@@ -26,15 +26,12 @@
 # include <string.h>
 # include <init-arch.h>
 
-extern __typeof (__redirect_memchr) __memchr;
+extern __typeof (__redirect_memchr) __libc_memchr;
 
 extern __typeof (__redirect_memchr) __memchr_generic attribute_hidden;
-extern __typeof (__redirect_memchr) __memchr_nosimd attribute_hidden;
+extern __typeof (__redirect_memchr) __memchr_sve2 attribute_hidden;
 
-libc_ifunc (__memchr,
-	    ((IS_EMAG (midr)
-	       ? __memchr_nosimd
-	       : __memchr_generic)));
+libc_ifunc (__memchr, sve2 && !mte ? __memchr_sve2 : __memchr_generic);
 
 # undef memchr
 strong_alias (__memchr, memchr);

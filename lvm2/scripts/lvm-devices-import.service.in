@@ -1,0 +1,12 @@
+[Unit]
+Description=Create lvm system.devices
+ConditionPathExists=!@DEFAULT_SYS_DIR@/devices/system.devices
+
+[Service]
+Type=oneshot
+RemainAfterExit=no
+ExecStart=@SBINDIR@/vgimportdevices --rootvg --auto
+
+[Install]
+WantedBy=multi-user.target
+

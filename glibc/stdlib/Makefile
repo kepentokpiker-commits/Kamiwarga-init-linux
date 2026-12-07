@@ -221,6 +221,12 @@ routines := \
   xpg_basename \
   # routines
 
+ifeq ($(libgcc-name),-lclang_rt.builtins)
+# Replace the compiler-rt abort handler, which calls abort through the PLT.
+routines += compilerrt-abort
+shared-only-routines += compilerrt-abort
+endif
+
 # Exclude fortified routines from being built with _FORTIFY_SOURCE
 routines_no_fortify += \
   mbstowcs \
@@ -347,6 +353,7 @@ tests := \
   tst-stdc_leading_zeros \
   tst-stdc_trailing_ones \
   tst-stdc_trailing_zeros \
+  tst-strfmon-bug34510 \
   tst-strfmon_l \
   tst-strfrom \
   tst-strfrom-locale \
@@ -388,6 +395,8 @@ endif
 
 tests-internal := \
   tst-qsort4 \
+  tst-stdc_rotate_left \
+  tst-stdc_rotate_right \
   tst-strtod1i \
   tst-strtod3 \
   tst-strtod4 \
@@ -527,6 +536,11 @@ generated += \
   isomac.out \
   tst-putenvmod.so \
   # generated
+
+# Called during static library initialization, so turn stack-protection
+# off for non-shared builds.
+CFLAGS-abort.o = $(no-stack-protector)
+CFLAGS-abort.op = $(no-stack-protector)
 
 CFLAGS-bsearch.c += $(uses-callbacks)
 CFLAGS-qsort.c += $(uses-callbacks)

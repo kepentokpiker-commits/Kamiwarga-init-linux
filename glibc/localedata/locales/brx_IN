@@ -16,7 +16,7 @@ title      "Bodo language locale for India"
 source     "Red Hat Pune"
 address    "Level 1, Tower X, Cybercity, Magarpatta City, Hadapsar, Pune-411013 "
 contact    ""
-email      "bug-glibc-locales@gnu.org"
+email      "libc-alpha@sourceware.org"
 tel        ""
 fax        ""
 language   "Bodo"
@@ -127,6 +127,8 @@ t_fmt       "%I:%M:%S %p %Z"
 % Appropriate 12 h time representation (%r)
 t_fmt_ampm  "%I:%M:%S %p %Z"
 week 7;19971130;1
+first_weekday 1
+first_workday 2
 END LC_TIME
 
 

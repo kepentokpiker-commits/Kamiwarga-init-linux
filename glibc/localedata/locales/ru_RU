@@ -28,7 +28,7 @@ title      "Russian locale for Russia"
 source     "RAP"
 address    "Sankt Jorgens Alle 8, DK-1615 Kobenhavn V, Danmark"
 contact    ""
-email      "bug-glibc-locales@gnu.org"
+email      "libc-alpha@sourceware.org"
 tel        ""
 fax        ""
 language   "Russian"
@@ -172,8 +172,9 @@ d_fmt     "%d.%m.%Y"
 t_fmt     "%T"
 am_pm     "";""
 t_fmt_ampm ""
-week 7;19971130;1
+week 7;19971130;4
 first_weekday 2
+first_workday 2
 END LC_TIME
 
 LC_PAPER

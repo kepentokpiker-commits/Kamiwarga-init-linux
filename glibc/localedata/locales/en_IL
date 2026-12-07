@@ -15,7 +15,7 @@ title      "English locale for Israel"
 source     "Free Software Foundation, Inc."
 address    "https:////www.gnu.org//software//libc//"
 contact    ""
-email      "bug-glibc-locales@gnu.org"
+email      "libc-alpha@sourceware.org"
 tel        ""
 fax        ""
 language   "English"
@@ -87,6 +87,7 @@ t_fmt "%T"
 am_pm "";""
 t_fmt_ampm ""
 week 7;19971130;1
+first_weekday 1
 % In Israel Sunday is a workday.
 first_workday 1
 END LC_TIME

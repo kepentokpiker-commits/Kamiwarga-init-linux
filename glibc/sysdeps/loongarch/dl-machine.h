@@ -81,6 +81,20 @@ elf_machine_matches_host (const ElfW (Ehdr) *ehdr)
   if (ehdr->e_machine != EM_LOONGARCH)
     return 0;
 
+  /* The caller has already distinguished ILP32 from LP64 via the ELF
+     class; only the floating-point ABI needs checking here.  */
+#ifdef __loongarch_double_float
+  if ((ehdr->e_flags & EF_LARCH_ABI_MODIFIER_MASK)
+      != EF_LARCH_ABI_DOUBLE_FLOAT)
+    return 0;
+#elif defined __loongarch_soft_float
+  if ((ehdr->e_flags & EF_LARCH_ABI_MODIFIER_MASK)
+      != EF_LARCH_ABI_SOFT_FLOAT)
+    return 0;
+#else
+# error "unsupported LoongArch floating-point ABI"
+#endif
+
   return 1;
 }
 
@@ -98,6 +112,8 @@ static inline ElfW (Addr) elf_machine_dynamic (void)
   return (ElfW(Addr)) _DYNAMIC - elf_machine_load_address ();
 }
 
+#define STRINGXP(X) __STRING (X)
+
 /* Initial entry point code for the dynamic linker.
    The C function `_dl_start' is the real entry point;
    its return value is the user program's entry point.  */
@@ -112,19 +128,19 @@ static inline ElfW (Addr) elf_machine_dynamic (void)
 	# Stash user entry point in s0.   \n\
 	or	$s0, $a0, $zero   \n\
 	# Load the original argument count.   \n\
-	ld.d	$a1, $sp, 0   \n\
+	" STRINGXP (REG_L) "	$a1, $sp, 0   \n\
 	# Call _dl_init (struct link_map *main_map, int argc, \
 			 char **argv, char **env)    \n\
 	la	$a0, _rtld_local   \n\
-	ld.d	$a0, $a0, 0   \n\
-	addi.d	$a2, $sp, 8   \n\
-	slli.d	$a3, $a1, 3   \n\
-	add.d	$a3, $a3, $a2   \n\
-	addi.d	$a3, $a3, 8   \n\
+	" STRINGXP (REG_L) "	$a0, $a0, 0   \n\
+	" STRINGXP (ADDI) "	$a2, $sp, " STRINGXP (SZREG) "   \n\
+	" STRINGXP (SLLI) "	$a3, $a1, " STRINGXP (PTRLOG) "   \n\
+	" STRINGXP (ADD) "	$a3, $a3, $a2   \n\
+	" STRINGXP (ADDI) "	$a3, $a3, " STRINGXP (SZREG) "   \n\
 	# Stash the stack pointer in s1.\n\
 	or	$s1, $sp, $zero	\n\
 	# Adjust $sp for 16-aligned   \n\
-	bstrins.d	$sp, $zero, 3, 0  \n\
+	" REG_ALIGN_C ($sp, 4) " \n\
 	# Call the function to run the initializers.   \n\
 	bl	_dl_init   \n\
 	# Restore the stack pointer for _start.\n\
@@ -195,16 +211,22 @@ elf_machine_rela (struct link_map *map, struct r_scope_elem *scope[],
 
 #ifndef RTLD_BOOTSTRAP
     case __WORDSIZE == 64 ? R_LARCH_TLS_DTPMOD64 : R_LARCH_TLS_DTPMOD32:
-      *addr_field = sym_map->l_tls_modid;
+      /* The sym_map may be NULL in trace mode (LD_TRACE_LOADED_OBJECTS).  */
+      if (sym_map != NULL)
+	*addr_field = sym_map->l_tls_modid;
       break;
 
     case __WORDSIZE == 64 ? R_LARCH_TLS_DTPREL64 : R_LARCH_TLS_DTPREL32:
-      *addr_field = TLS_DTPREL_VALUE (sym) + reloc->r_addend;
+      if (sym != NULL)
+	*addr_field = TLS_DTPREL_VALUE (sym) + reloc->r_addend;
       break;
 
     case __WORDSIZE == 64 ? R_LARCH_TLS_TPREL64 : R_LARCH_TLS_TPREL32:
-      CHECK_STATIC_TLS (map, sym_map);
-      *addr_field = TLS_TPREL_VALUE (sym_map, sym) + reloc->r_addend;
+      if (sym != NULL)
+	{
+	  CHECK_STATIC_TLS (map, sym_map, sym);
+	  *addr_field = TLS_TPREL_VALUE (sym_map, sym) + reloc->r_addend;
+	}
       break;
 
     case __WORDSIZE == 64 ? R_LARCH_TLS_DESC64 : R_LARCH_TLS_DESC32:
@@ -218,7 +240,7 @@ elf_machine_rela (struct link_map *map, struct r_scope_elem *scope[],
 	else
 	  {
 # ifndef SHARED
-	    CHECK_STATIC_TLS (map, sym_map);
+	    CHECK_STATIC_TLS (map, sym_map, sym);
 # else
 	    if (!TRY_STATIC_TLS (map, sym_map))
 	      {

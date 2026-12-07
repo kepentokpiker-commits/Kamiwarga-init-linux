@@ -28,7 +28,7 @@ title      "Norwegian (Bokmål) locale for Norway"
 source     "Norsk Standardiseringsforbund"
 address    "University Library, Drammensveien 41, N-9242 Oslo, Norge"
 contact    ""
-email      "bug-glibc-locales@gnu.org"
+email      "libc-alpha@sourceware.org"
 tel        ""
 fax        ""
 language   "Norwegian Bokmål"
@@ -230,6 +230,7 @@ date_fmt       "%a %d. %b %H:%M:%S %z %Y"
 
 week    7;19971130;4
 first_weekday 2
+first_workday 2
 END LC_TIME
 
 LC_MESSAGES

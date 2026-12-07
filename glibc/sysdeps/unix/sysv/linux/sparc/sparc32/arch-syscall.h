@@ -33,6 +33,7 @@
 #define __NR_clock_settime 256
 #define __NR_clock_settime64 404
 #define __NR_clone 217
+#define __NR_clone3 435
 #define __NR_close 6
 #define __NR_close_range 436
 #define __NR_connect 98
@@ -70,6 +71,7 @@
 #define __NR_fchown 123
 #define __NR_fchown32 32
 #define __NR_fchownat 287
+#define __NR_fchroot 472
 #define __NR_fcntl 92
 #define __NR_fcntl64 155
 #define __NR_fdatasync 253
@@ -173,6 +175,7 @@
 #define __NR_linkat 292
 #define __NR_listen 354
 #define __NR_listmount 458
+#define __NR_listns 470
 #define __NR_listxattr 178
 #define __NR_listxattrat 465
 #define __NR_llistxattr 179
@@ -292,6 +295,7 @@
 #define __NR_restart_syscall 0
 #define __NR_rmdir 137
 #define __NR_rseq 365
+#define __NR_rseq_slice_yield 471
 #define __NR_rt_sigaction 102
 #define __NR_rt_sigpending 104
 #define __NR_rt_sigprocmask 103

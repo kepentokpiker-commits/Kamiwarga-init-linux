@@ -35,7 +35,7 @@ title      "Danish locale for Denmark"
 source     "Danish Standards Association"
 address    "Kollegievej 6, DK-2920 Charlottenlund, Danmark"
 contact    ""
-email      "bug-glibc-locales@gnu.org"
+email      "libc-alpha@sourceware.org"
 tel        ""
 fax        ""
 language   "Danish"
@@ -235,6 +235,7 @@ t_fmt_ampm  ""
 date_fmt    "%a %e %b %H:%M:%S %Z %Y"
 week    7;19971130;4
 first_weekday 2
+first_workday 2
 END LC_TIME
 
 LC_MESSAGES

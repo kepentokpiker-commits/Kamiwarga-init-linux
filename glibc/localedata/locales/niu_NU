@@ -112,7 +112,7 @@ date_fmt      "%a %d %b %Y %T %Z"
 
 % Date representation to be referenced by the "%x" field descriptor -
 % "%d/%m/%Y", day/month/year as decimal numbers (01/01/2000).
-d_fmt         "%d//%m//%y"
+d_fmt         "%d//%m//%Y"
 
 % Time representation to be referenced by the "%X" field descriptor -
 % "%T" (24-hour clock time in format HH:MM:SS)
@@ -123,6 +123,7 @@ t_fmt_ampm  "%I:%M:%S %p"
 
 week 7;19971130;1
 first_weekday 2
+first_workday 2
 END LC_TIME
 
 LC_NUMERIC

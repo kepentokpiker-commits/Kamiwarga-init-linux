@@ -20,6 +20,7 @@
 #define _AARCH64_SYSDEP_H
 
 #include <sysdeps/generic/sysdep.h>
+#include <elf-marking.h>
 
 #ifdef	__ASSEMBLER__
 
@@ -36,30 +37,6 @@
 #define GCSPOPM(x)	sysl	x, #3, c7, c7, #1
 #define GCSSS1(x)	sys	#3, c7, c7, #2, x
 #define GCSSS2(x)	sysl	x, #3, c7, c7, #3
-
-/* GNU_PROPERTY_AARCH64_* macros from elf.h for use in asm code.  */
-#define FEATURE_1_AND 0xc0000000
-#define FEATURE_1_BTI 1
-#define FEATURE_1_PAC 2
-#define FEATURE_1_GCS 4
-
-/* Add a NT_GNU_PROPERTY_TYPE_0 note.  */
-#define GNU_PROPERTY(type, value)	\
-  .section .note.gnu.property, "a";	\
-  .p2align 3;				\
-  .word 4;				\
-  .word 16;				\
-  .word 5;				\
-  .asciz "GNU";				\
-  .word type;				\
-  .word 4;				\
-  .word value;				\
-  .word 0;				\
-  .text
-
-/* Add GNU property note with the supported features to all asm code
-   where sysdep.h is included.  */
-GNU_PROPERTY (FEATURE_1_AND, FEATURE_1_BTI|FEATURE_1_PAC|FEATURE_1_GCS)
 
 /* Define an entry point visible from C.  */
 #define ENTRY(name)						\
@@ -152,6 +129,20 @@ GNU_PROPERTY (FEATURE_1_AND, FEATURE_1_BTI|FEATURE_1_PAC|FEATURE_1_GCS)
    C name space.  Make sure we use an innocuous name.  */
 #define syscall_error	__syscall_error
 #define mcount		_mcount
+
+/* Macro for SVE: Contiguous load of bytes.
+   Using LDBSVE without setting the predicate p0 to true would not
+   raise an error. However, it's the user's responsibility to ensure
+   the predicate p0 is set to true with ptrue.  */
+#ifdef __BIG_ENDIAN__ /* Assumption: PTRUE p0.b.  */
+  .macro LDBSVE sve_vect:req, src_address:vararg
+   ld1b {\sve_vect\().b}, p0/z, \src_address
+  .endm
+#else
+/* No endian conversion.  */
+# define LDBSVE LDR
+# define ldbsve LDR
+#endif
 
 #endif	/* __ASSEMBLER__ */
 

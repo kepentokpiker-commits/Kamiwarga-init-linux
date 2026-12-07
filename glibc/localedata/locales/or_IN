@@ -16,7 +16,7 @@ title       "Odia language locale for India"
 source      "IBM AP Linux Technology Center, Yamato Software Laboratory"
 address     "1623-14, Shimotsuruma, Yamato-shi, Kanagawa-ken, 242-8502, Japan"
 contact     ""
-email       "bug-glibc@gnu.org"
+email       "libc-alpha@sourceware.org"
 tel         ""
 fax         ""
 language    "Odia"
@@ -278,6 +278,8 @@ alt_digits "୦";/
            "୯୮";/
            "୯୯"
 week 7;19971130;1
+first_weekday 1
+first_workday 2
 END LC_TIME
 
 %%%%%%%%%%%%%

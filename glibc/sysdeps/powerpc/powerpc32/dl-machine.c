@@ -23,7 +23,6 @@
 #include <ldsodefs.h>
 #include <elf/dynamic-link.h>
 #include <dl-machine.h>
-#include <_itoa.h>
 
 /* Stuff for the PLT.  */
 #define PLT_INITIAL_ENTRY_WORDS 18
@@ -378,30 +377,6 @@ __elf_machine_fixup_plt (struct link_map *map,
 }
 
 void
-_dl_reloc_overflow (struct link_map *map,
-		    const char *name,
-		    Elf32_Addr *const reloc_addr,
-		    const Elf32_Sym *refsym)
-{
-  char buffer[128];
-  char *t;
-  t = stpcpy (buffer, name);
-  t = stpcpy (t, " relocation at 0x00000000");
-  _itoa_word ((unsigned) reloc_addr, t, 16, 0);
-  if (refsym)
-    {
-      const char *strtab;
-
-      strtab = (const void *) D_PTR (map, l_info[DT_STRTAB]);
-      t = stpcpy (t, " for symbol `");
-      t = stpcpy (t, strtab + refsym->st_name);
-      t = stpcpy (t, "'");
-    }
-  t = stpcpy (t, " out of range");
-  _dl_signal_error (0, map->l_name, NULL, buffer);
-}
-
-void
 __process_machine_rela (struct link_map *map,
 			const Elf32_Rela *reloc,
 			struct link_map *sym_map,
@@ -566,7 +541,7 @@ __process_machine_rela (struct link_map *map,
     case R_PPC_TPREL##suffix:						      \
       if (sym_map != NULL)						      \
 	{								      \
-	  CHECK_STATIC_TLS (map, sym_map);				      \
+	  CHECK_STATIC_TLS (map, sym_map, sym);				      \
 	  do_reloc##suffix ("R_PPC_TPREL"#suffix,			      \
 			    TLS_TPREL_VALUE (sym_map, sym, reloc));	      \
 	}								      \

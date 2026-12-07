@@ -69,6 +69,15 @@ struct dl_open_args
   /* Set to true if the end of dl_open_worker_begin was reached.  */
   bool worker_continue;
 
+  /* Set once the RT_CONSISTENT debugger/audit checkpoint has been
+     signalled, so that it happens exactly once on both the success
+     and the error path.  */
+  bool reported_r_debug_consistent;
+
+  /* Set to r_debug pointer after reloc_start probe is signalled.
+     Used to signal reloc_complete probe.  */
+  struct r_debug *relocation_probe_r_debug;
+
   /* Original parameters to the program and the current environment.  */
   int argc;
   char **argv;
@@ -367,53 +376,6 @@ resize_tls_slotinfo (struct link_map *new)
   return any_tls;
 }
 
-/* Second stage of TLS update, after resize_tls_slotinfo.  This
-   function does not raise any exception.  It should only be called if
-   resize_tls_slotinfo returned true.  */
-static void
-update_tls_slotinfo (struct link_map *new)
-{
-  for (unsigned int i = 0; i < new->l_searchlist.r_nlist; ++i)
-    _dl_add_to_slotinfo (new->l_searchlist.r_list[i], true);
-
-  size_t newgen = GL(dl_tls_generation) + 1;
-  if (__glibc_unlikely (newgen == 0))
-    _dl_fatal_printf (N_("\
-TLS generation counter wrapped!  Please report this."));
-  /* Can be read concurrently.  */
-  atomic_store_release (&GL(dl_tls_generation), newgen);
-
-  /* We need a second pass for static tls data, because
-     _dl_update_slotinfo must not be run while calls to
-     _dl_add_to_slotinfo are still pending.  */
-  for (unsigned int i = 0; i < new->l_searchlist.r_nlist; ++i)
-    {
-      struct link_map *imap = new->l_searchlist.r_list[i];
-
-      if (imap->l_need_tls_init && imap->l_tls_blocksize > 0)
-	{
-	  /* For static TLS we have to allocate the memory here and
-	     now, but we can delay updating the DTV.  */
-	  imap->l_need_tls_init = 0;
-#ifdef SHARED
-	  /* Update the slot information data for the current
-	     generation.  */
-
-	  /* FIXME: This can terminate the process on memory
-	     allocation failure.  It is not possible to raise
-	     exceptions from this context; to fix this bug,
-	     _dl_update_slotinfo would have to be split into two
-	     operations, similar to resize_scopes and update_scopes
-	     above.  This is related to bug 16134.  */
-	  _dl_update_slotinfo (imap->l_tls_modid, newgen);
-#endif
-
-	  dl_init_static_tls (imap);
-	  assert (imap->l_need_tls_init == 0);
-	}
-    }
-}
-
 /* Mark the objects as NODELETE if required.  This is delayed until
    after dlopen failure is not possible, so that _dl_close can clean
    up objects if necessary.  */
@@ -442,21 +404,19 @@ activate_nodelete (struct link_map *new)
       }
 }
 
-/* Relocate the object L.  *RELOCATION_IN_PROGRESS controls whether
-   the debugger is notified of the start of relocation processing.  */
+/* Relocate the object L.  */
 static void
 _dl_open_relocate_one_object (struct dl_open_args *args, struct r_debug *r,
-			      struct link_map *l, int reloc_mode,
-			      bool *relocation_in_progress)
+			      struct link_map *l, int reloc_mode)
 {
   if (l->l_real->l_relocated)
     return;
 
-  if (!*relocation_in_progress)
+  if (args->relocation_probe_r_debug == NULL)
     {
       /* Notify the debugger that relocations are about to happen.  */
       LIBC_PROBE (reloc_start, 2, args->nsid, r);
-      *relocation_in_progress = true;
+      args->relocation_probe_r_debug = r;
     }
 
 #ifdef SHARED
@@ -656,7 +616,39 @@ dl_open_worker_begin (void *a)
     }
   while (l != NULL);
 
-  bool relocation_in_progress = false;
+  /* This only performs the memory allocations.  The actual update of
+     the scopes happens below, after failure is impossible.  */
+  resize_scopes (new);
+
+  /* Increase the size of the GL (dl_tls_dtv_slotinfo_list) data
+     structure.  */
+  bool any_tls = resize_tls_slotinfo (new);
+
+  /* Perform the necessary allocations for adding new global objects
+     to the global scope below.  */
+  if (mode & RTLD_GLOBAL)
+    add_to_global_resize (new);
+
+  /* Register the new modules in the DTV slotinfo and bump the TLS
+     generation counter *before* relocation, so an IFUNC resolver firing
+     during the relocation loop below can reach its DSO's __thread storage
+     via __tls_get_addr / TLSDESC.  Without this, the new module is not yet
+     in GL(dl_tls_dtv_slotinfo_list), so the resolver's dynamic-TLS lookup
+     fails to find it and faults.  The static-TLS image itself is copied
+     lazily on first access, and if relocation later fails, the subsequent
+     _dl_close_worker cleans up these slotinfo entries via remove_slotinfo.  */
+  if (any_tls)
+    {
+      for (unsigned int i = 0; i < new->l_searchlist.r_nlist; ++i)
+	_dl_add_to_slotinfo (new->l_searchlist.r_list[i], true);
+
+      size_t newgen = GL(dl_tls_generation) + 1;
+      if (__glibc_unlikely (newgen == 0))
+	_dl_fatal_printf (N_("\
+TLS generation counter wrapped!  Please report this."));
+      /* Can be read concurrently.  */
+      atomic_store_release (&GL(dl_tls_generation), newgen);
+    }
 
   /* Perform relocation.  This can trigger lazy binding in IFUNC
      resolvers.  For NODELETE mappings, these dependencies are not
@@ -675,76 +667,43 @@ dl_open_worker_begin (void *a)
 #ifdef SHARED
   if (GL(dl_ns)[args->nsid].libc_map != NULL)
     _dl_open_relocate_one_object (args, r, GL(dl_ns)[args->nsid].libc_map,
-				  reloc_mode, &relocation_in_progress);
+				  reloc_mode);
 #endif
 
   for (unsigned int i = last; i-- > first; )
-    _dl_open_relocate_one_object (args, r, new->l_initfini[i], reloc_mode,
-				  &relocation_in_progress);
-
-  /* This only performs the memory allocations.  The actual update of
-     the scopes happens below, after failure is impossible.  */
-  resize_scopes (new);
-
-  /* Increase the size of the GL (dl_tls_dtv_slotinfo_list) data
-     structure.  */
-  bool any_tls = resize_tls_slotinfo (new);
-
-  /* Perform the necessary allocations for adding new global objects
-     to the global scope below.  */
-  if (mode & RTLD_GLOBAL)
-    add_to_global_resize (new);
-
-  /* Demarcation point: After this, no recoverable errors are allowed.
-     All memory allocations for new objects must have happened
-     before.  */
-
-  /* Finalize the NODELETE status first.  This comes before
-     update_scopes, so that lazy binding will not see pending NODELETE
-     state for newly loaded objects.  There is a compiler barrier in
-     update_scopes which ensures that the changes from
-     activate_nodelete are visible before new objects show up in the
-     local scope.  */
-  activate_nodelete (new);
-
-  /* Second stage after resize_scopes: Actually perform the scope
-     update.  After this, dlsym and lazy binding can bind to new
-     objects.  */
-  update_scopes (new);
-
-  if (!_dl_find_object_update (new))
-    _dl_signal_error (ENOMEM, new->l_libname->name, NULL,
-		      N_ ("cannot allocate address lookup data"));
-
-  /* FIXME: It is unclear whether the order here is correct.
-     Shouldn't new objects be made available for binding (and thus
-     execution) only after there TLS data has been set up fully?
-     Fixing bug 16134 will likely make this distinction less
-     important.  */
-
-  /* Second stage after resize_tls_slotinfo: Update the slotinfo data
-     structures.  */
-  if (any_tls)
-    /* FIXME: This calls _dl_update_slotinfo, which aborts the process
-       on memory allocation failure.  See bug 16134.  */
-    update_tls_slotinfo (new);
-
-  /* Notify the debugger all new objects have been relocated.  */
-  if (relocation_in_progress)
-    LIBC_PROBE (reloc_complete, 3, args->nsid, r, new);
-
-  /* If libc.so was not there before, attempt to call its early
-     initialization routine.  Indicate to the initialization routine
-     whether the libc being initialized is the one in the base
-     namespace.  */
-  if (!args->libc_already_loaded)
-    {
-      /* dlopen cannot be used to load an initial libc by design.  */
-      struct link_map *libc_map = GL(dl_ns)[args->nsid].libc_map;
-      _dl_call_libc_early_init (libc_map, false);
-    }
+    _dl_open_relocate_one_object (args, r, new->l_initfini[i], reloc_mode);
 
   args->worker_continue = true;
+}
+
+/* Mark r_state as RT_CONSISTENT and fire relevant debugger probes and
+   audit callbacks, if not already done.  */
+static void
+maybe_report_r_debug_consistent (struct dl_open_args *args)
+{
+  if (args->reported_r_debug_consistent)
+    return;
+
+  /* Auditing checkpoint and debugger signalling.  Do this even on
+     error, so that dlopen exits with consistent state.  */
+  if (args->nsid >= 0 || args->map != NULL)
+    {
+      Lmid_t nsid = args->map != NULL ? args->map->l_ns : args->nsid;
+      struct r_debug *r = _dl_debug_update (nsid);
+#ifdef SHARED
+      bool was_not_consistent  = r->r_state != RT_CONSISTENT;
+#endif
+      _dl_debug_change_state (r, RT_CONSISTENT);
+      LIBC_PROBE (map_complete, 3, nsid, r, args->map);
+
+#ifdef SHARED
+      if (was_not_consistent)
+	/* Avoid redundant/recursive signalling.  */
+	_dl_audit_activity_nsid (nsid, LA_ACT_CONSISTENT);
+#endif
+    }
+
+  args->reported_r_debug_consistent = true;
 }
 
 static void
@@ -763,25 +722,6 @@ dl_open_worker (void *a)
 
     __rtld_lock_unlock_recursive (GL(dl_load_tls_lock));
 
-    /* Auditing checkpoint and debugger signalling.  Do this even on
-       error, so that dlopen exists with consistent state.  */
-    if (args->nsid >= 0 || args->map != NULL)
-      {
-	Lmid_t nsid = args->map != NULL ? args->map->l_ns : args->nsid;
-	struct r_debug *r = _dl_debug_update (nsid);
-#ifdef SHARED
-	bool was_not_consistent  = r->r_state != RT_CONSISTENT;
-#endif
-	_dl_debug_change_state (r, RT_CONSISTENT);
-	LIBC_PROBE (map_complete, 3, nsid, r, args->map);
-
-#ifdef SHARED
-	if (was_not_consistent)
-	  /* Avoid redudant/recursive signalling.  */
-	  _dl_audit_activity_nsid (nsid, LA_ACT_CONSISTENT);
-#endif
-      }
-
     if (__glibc_unlikely (ex.errstring != NULL))
       /* Reraise the error.  */
       _dl_signal_exception (err, &ex, NULL);
@@ -792,6 +732,48 @@ dl_open_worker (void *a)
 
   int mode = args->mode;
   struct link_map *new = args->map;
+
+  /* Relocation is complete and none of the code below needs to keep
+     dl_load_tls_lock held.  */
+
+  if (!_dl_find_object_update (new))
+    _dl_signal_error (ENOMEM, new->l_libname->name, NULL,
+		      N_ ("cannot allocate address lookup data"));
+
+  /* Demarcation point: After this, no recoverable errors are allowed.
+     All memory allocations for new objects must have happened
+     before.  */
+
+  /* Finalize the NODELETE status first.  This comes before
+     update_scopes, so that lazy binding will not see pending NODELETE
+     state for newly loaded objects.  There is a compiler barrier in
+     update_scopes which ensures that the changes from
+     activate_nodelete are visible before new objects show up in the
+     local scope.  */
+  activate_nodelete (new);
+
+  /* Second stage after resize_scopes: Actually perform the scope
+     update.  After this, dlsym and lazy binding can bind to new
+     objects.  */
+  update_scopes (new);
+
+  /* Notify the debugger all new objects have been relocated.  */
+  if (args->relocation_probe_r_debug != NULL)
+    LIBC_PROBE (reloc_complete, 3, args->nsid,
+		args->relocation_probe_r_debug, new);
+
+  /* If libc.so was not there before, attempt to call its early
+     initialization routine.  Indicate to the initialization routine
+     whether the libc being initialized is the one in the base
+     namespace.  */
+  if (!args->libc_already_loaded)
+    {
+      /* dlopen cannot be used to load an initial libc by design.  */
+      struct link_map *libc_map = GL(dl_ns)[args->nsid].libc_map;
+      _dl_call_libc_early_init (libc_map, false);
+    }
+
+  maybe_report_r_debug_consistent (args);
 
   /* Run the initializer functions of new objects.  Temporarily
      disable the exception handler, so that lazy binding failures are
@@ -864,6 +846,8 @@ no more namespaces available for dlmopen()"));
   args.nsid = nsid;
   /* args.libc_already_loaded is always assigned by dl_open_worker
      (before any explicit/non-local returns).  */
+  args.reported_r_debug_consistent = false;
+  args.relocation_probe_r_debug = NULL;
   args.argc = argc;
   args.argv = argv;
   args.env = env;
@@ -899,10 +883,7 @@ no more namespaces available for dlmopen()"));
   struct dl_exception exception;
   int errcode = _dl_catch_exception (&exception, dl_open_worker, &args);
 
-#if defined USE_LDCONFIG && !defined MAP_COPY
-  /* We must unmap the cache file.  */
-  _dl_unload_cache ();
-#endif
+  maybe_report_r_debug_consistent (&args);
 
   /* Do this for both the error and success cases.  The old value has
      only been determined if the namespace ID was assigned (i.e., it

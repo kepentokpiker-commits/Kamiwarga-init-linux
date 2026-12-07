@@ -27,18 +27,18 @@ territory    "Georgia"
 revision     "1.0"
 date         "2021-08-20"
 
-category  "i18n:2012";LC_IDENTIFICATION
-category  "i18n:2012";LC_CTYPE
-category  "i18n:2012";LC_COLLATE
-category  "i18n:2012";LC_TIME
-category  "i18n:2012";LC_NUMERIC
-category  "i18n:2012";LC_MONETARY
-category  "i18n:2012";LC_PAPER
-category  "i18n:2012";LC_MEASUREMENT
-category  "i18n:2012";LC_MESSAGES
-category  "i18n:2012";LC_NAME
-category  "i18n:2012";LC_ADDRESS
-category  "i18n:2012";LC_TELEPHONE
+category "i18n:2012";LC_IDENTIFICATION
+category "i18n:2012";LC_CTYPE
+category "i18n:2012";LC_COLLATE
+category "i18n:2012";LC_TIME
+category "i18n:2012";LC_NUMERIC
+category "i18n:2012";LC_MONETARY
+category "i18n:2012";LC_PAPER
+category "i18n:2012";LC_MEASUREMENT
+category "i18n:2012";LC_MESSAGES
+category "i18n:2012";LC_NAME
+category "i18n:2012";LC_ADDRESS
+category "i18n:2012";LC_TELEPHONE
 END LC_IDENTIFICATION
 
 LC_CTYPE
@@ -90,6 +90,7 @@ abday         "Ам";/
 "Ас"
 week          7;19971130;1
 first_weekday 2
+first_workday 2
 d_t_fmt       "%Y ашықәс %d %B, %T"
 d_fmt         "%m//%d//%Y"
 t_fmt         "%T"

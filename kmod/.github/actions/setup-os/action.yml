@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: 2025 Lucas De Marchi <demarchi@kernel.org>
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
+name: 'Setup OS'
+description: 'Setup an OS container for running CI'
+runs:
+  using: 'composite'
+  steps:
+    - name: Check if setup is needed
+      id: check
+      shell: sh
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+      run: |
+        if [ "$EVENT_NAME" = "pull_request" ] && \
+             ! git diff --quiet HEAD^1 HEAD -- "${GITHUB_ACTION_PATH}"; then
+          echo "::notice::setup-os changed in this PR, re-running it on top of the prebuilt image"
+          echo run=true >> "$GITHUB_OUTPUT"
+        else
+          echo run=false >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Detect distro
+      if: steps.check.outputs.run == 'true'
+      shell: sh
+      run: |
+        . /etc/os-release
+        DISTRO=$ID
+        echo "Distro: $DISTRO"
+        echo DISTRO="$DISTRO" >> $GITHUB_ENV
+
+    - name: Setup distro
+      if: steps.check.outputs.run == 'true'
+      shell: sh
+      run: ${GITHUB_ACTION_PATH}/setup-${DISTRO}.sh

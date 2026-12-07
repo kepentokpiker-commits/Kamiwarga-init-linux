@@ -1,0 +1,68 @@
+#
+# Copyright (C) 2004-2018 Red Hat, Inc. All rights reserved.
+#
+# This file is part of LVM2.
+#
+# This copyrighted material is made available to anyone wishing to use,
+# modify, copy, or redistribute it subject to the terms and conditions
+# of the GNU General Public License v.2.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software Foundation,
+# Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
+
+srcdir = @srcdir@
+top_srcdir = @top_srcdir@
+top_builddir = @top_builddir@
+
+CONFSRC = example.conf
+CONFDEST = lvm.conf
+CONFLOCAL = lvmlocal.conf
+
+PROFILE_TEMPLATES = command_profile_template.profile metadata_profile_template.profile
+PROFILES = $(PROFILE_TEMPLATES) \
+	$(srcdir)/cache-mq.profile \
+	$(srcdir)/cache-smq.profile \
+	$(srcdir)/thin-generic.profile \
+	$(srcdir)/thin-performance.profile \
+	$(srcdir)/vdo-small.profile \
+	$(srcdir)/lvmdbusd.profile
+
+include $(top_builddir)/make.tmpl
+
+.PHONY: install_conf install_localconf install_profiles
+
+# Both files are config.status inputs tracked in $(srcdir), so write them
+# through a temporary and rename: a failed dumpconfig must leave the
+# previous copy in place, and make must not own the checked-in file.
+DUMPCONFIG = LD_LIBRARY_PATH=$(BUILDLIB_PATH):$(LD_LIBRARY_PATH) $(top_builddir)/tools/lvm dumpconfig --type default --unconfigured
+
+generate:
+	$(SHOW) "    [GEN] $(srcdir)/$(CONFSRC).in $(srcdir)/$(CONFLOCAL).in"
+	$(Q) set -e; trap '$(RM) $(srcdir)/$(CONFSRC).in-t $(srcdir)/$(CONFLOCAL).in-t' EXIT; \
+	$(DUMPCONFIG) --withgeneralpreamble --withcomments --ignorelocal --withspaces > $(srcdir)/$(CONFSRC).in-t; \
+	$(DUMPCONFIG) --withlocalpreamble --withcomments --withspaces local > $(srcdir)/$(CONFLOCAL).in-t; \
+	mv -f $(srcdir)/$(CONFSRC).in-t $(srcdir)/$(CONFSRC).in; \
+	mv -f $(srcdir)/$(CONFLOCAL).in-t $(srcdir)/$(CONFLOCAL).in
+
+install_conf: $(CONFSRC)
+	$(Q) test -e $(confdir)/$(CONFDEST) || { \
+		$(SHOW_CMD) "    [INSTALL] $(confdir)/$(CONFDEST)"; \
+		$(INSTALL_WDATA) -D $< $(confdir)/$(CONFDEST); }
+
+install_localconf: $(CONFLOCAL)
+	$(Q) test -e $(confdir)/$(CONFLOCAL) || { \
+		$(SHOW_CMD) "    [INSTALL] $(confdir)/$(CONFLOCAL)"; \
+		$(INSTALL_WDATA) -D $< $(confdir)/$(CONFLOCAL); }
+
+install_profiles: $(PROFILES)
+	$(SHOW) "    [INSTALL] $(profiledir)"
+	$(Q) $(INSTALL_DIR) $(profiledir)
+	$(Q) $(INSTALL_DATA) $(PROFILES) $(profiledir)/
+
+install_lvm2: install_conf install_localconf install_profiles
+
+install: install_lvm2
+
+DISTCLEAN_TARGETS += $(CONFSRC) $(CONFLOCAL) $(PROFILE_TEMPLATES)
+CLEAN_TARGETS += $(srcdir)/example.conf.in-t $(srcdir)/lvmlocal.conf.in-t

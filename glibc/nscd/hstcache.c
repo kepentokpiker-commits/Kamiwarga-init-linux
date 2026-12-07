@@ -15,7 +15,6 @@
    You should have received a copy of the GNU General Public License
    along with this program; if not, see <https://www.gnu.org/licenses/>.  */
 
-#include <alloca.h>
 #include <assert.h>
 #include <errno.h>
 #include <error.h>
@@ -125,8 +124,9 @@ cache_addhst (struct database_dyn *db, int fd, request_header *req,
 	}
       else
 	{
-	  /* We have no data.  This means we send the standard reply for this
-	     case.  Possibly this is only temporary.  */
+	  /* We have no data.  This means we send the standard reply
+	     for this case.  Possibly this is only temporary due to
+	     networking errors or memory allocation failures.  */
 	  ssize_t total = sizeof (notfound);
 	  assert (sizeof (notfound) == sizeof (tryagain));
 
@@ -187,7 +187,7 @@ cache_addhst (struct database_dyn *db, int fd, request_header *req,
       /* Determine the I/O structure.  */
       size_t h_name_len = strlen (hst->h_name) + 1;
       size_t h_aliases_cnt;
-      uint32_t *h_aliases_len;
+      uint32_t *h_aliases_len = NULL;
       size_t h_addr_list_cnt;
       char *addresses;
       char *aliases;
@@ -201,7 +201,13 @@ cache_addhst (struct database_dyn *db, int fd, request_header *req,
       for (cnt = 0; hst->h_aliases[cnt] != NULL; ++cnt)
 	++h_aliases_cnt;
       /* Determine the length of all aliases.  */
-      h_aliases_len = (uint32_t *) alloca (h_aliases_cnt * sizeof (uint32_t));
+      if (h_aliases_cnt > 0)
+	{
+	  h_aliases_len = (uint32_t *) reallocarray (NULL, h_aliases_cnt,
+						     sizeof (uint32_t));
+	  if (h_aliases_len == NULL)
+	    return MAX_TIMEOUT_VALUE;
+	}
       total = 0;
       for (cnt = 0; cnt < h_aliases_cnt; ++cnt)
 	{
@@ -215,20 +221,25 @@ cache_addhst (struct database_dyn *db, int fd, request_header *req,
 	++h_addr_list_cnt;
 
       if (h_addr_list_cnt == 0)
-	/* Invalid entry.  */
-	return MAX_TIMEOUT_VALUE;
+	{
+	  /* Invalid entry.  */
+	  free (h_aliases_len);
+	  return MAX_TIMEOUT_VALUE;
+	}
 
       total += (sizeof (struct dataset)
 		+ h_name_len
 		+ h_aliases_cnt * sizeof (uint32_t)
 		+ h_addr_list_cnt * hst->h_length);
 
-      /* If we refill the cache, first assume the reconrd did not
+      /* If we refill the cache, first assume the record did not
 	 change.  Allocate memory on the cache since it is likely
 	 discarded anyway.  If it turns out to be necessary to have a
 	 new record we can still allocate real memory.  */
-      bool alloca_used = false;
       dataset = NULL;
+      /* If not NULL, dataset is a temporary dataset not inserted into
+	 the database, and needs to be free'd.  */
+      void *dataset_alloc = NULL;
 
       /* If the record contains more than one IP address (used for
 	 load balancing etc) don't cache the entry.  This is something
@@ -244,10 +255,15 @@ cache_addhst (struct database_dyn *db, int fd, request_header *req,
 	  /* We cannot permanently add the result in the moment.  But
 	     we can provide the result as is.  Store the data in some
 	     temporary memory.  */
-	  dataset = (struct dataset *) alloca (total + req->key_len);
+	  dataset = (struct dataset *) malloc (total + req->key_len);
+	  if (dataset == NULL)
+	    {
+	      free (h_aliases_len);
+	      return MAX_TIMEOUT_VALUE;
+	    }
 
 	  /* We cannot add this record to the permanent database.  */
-	  alloca_used = true;
+	  dataset_alloc = dataset;
 	}
 
       timeout = datahead_init_pos (&dataset->head, total + req->key_len,
@@ -270,7 +286,8 @@ cache_addhst (struct database_dyn *db, int fd, request_header *req,
       cp = dataset->strdata;
 
       cp = mempcpy (cp, hst->h_name, h_name_len);
-      cp = mempcpy (cp, h_aliases_len, h_aliases_cnt * sizeof (uint32_t));
+      if (h_aliases_cnt > 0)
+	cp = mempcpy (cp, h_aliases_len, h_aliases_cnt * sizeof (uint32_t));
 
       /* The normal addresses first.  */
       addresses = cp;
@@ -281,6 +298,8 @@ cache_addhst (struct database_dyn *db, int fd, request_header *req,
       aliases = cp;
       for (cnt = 0; cnt < h_aliases_cnt; ++cnt)
 	cp = mempcpy (cp, hst->h_aliases[cnt], h_aliases_len[cnt]);
+
+      free (h_aliases_len);
 
       assert (cp
 	      == dataset->strdata + total - offsetof (struct dataset,
@@ -307,8 +326,7 @@ cache_addhst (struct database_dyn *db, int fd, request_header *req,
 			 dh->allocsize - offsetof (struct dataset, resp)) == 0)
 	    {
 	      /* The data has not changed.  We will just bump the
-		 timeout value.  Note that the new record has been
-		 allocated on the stack and need not be freed.  */
+		 timeout value.  */
 	      assert (h_addr_list_cnt == 1);
 	      dh->ttl = dataset->head.ttl;
 	      dh->timeout = dataset->head.timeout;
@@ -334,7 +352,9 @@ cache_addhst (struct database_dyn *db, int fd, request_header *req,
 		      key_copy = (char *) newp + (key_copy - (char *) dataset);
 
 		      dataset = memcpy (newp, dataset, total + req->key_len);
-		      alloca_used = false;
+
+		      free (dataset_alloc);
+		      dataset_alloc = NULL;
 		    }
 		}
 
@@ -362,7 +382,7 @@ cache_addhst (struct database_dyn *db, int fd, request_header *req,
 	 the current cache handling cannot handle and it is more than
 	 questionable whether it is worthwhile complicating the cache
 	 handling just for handling such a special case. */
-      if (! alloca_used)
+      if (dataset_alloc == NULL)
 	{
 	  /* If necessary, we also propagate the data to disk.  */
 	  if (db->persistent)
@@ -393,6 +413,8 @@ cache_addhst (struct database_dyn *db, int fd, request_header *req,
 
 	  pthread_rwlock_unlock (&db->lock);
 	}
+      free (dataset_alloc);
+      dataset_alloc = NULL;
     }
 
   if (__builtin_expect (!all_written, 0) && debug_level > 0)
@@ -434,7 +456,6 @@ addhstbyX (struct database_dyn *db, int fd, request_header *req,
      pruning function only will look at the timestamp.  */
   struct hostent resultbuf;
   struct hostent *hst;
-  int errval = 0;
   int32_t ttl = INT32_MAX;
 
   if (__glibc_unlikely (debug_level > 0))
@@ -459,7 +480,7 @@ addhstbyX (struct database_dyn *db, int fd, request_header *req,
   while (lookup (req->type, key, &resultbuf,
 		 tmpbuf.data, tmpbuf.length, &hst, &ttl) != 0
 	 && h_errno == NETDB_INTERNAL
-	 && (errval = errno) == ERANGE)
+	 && errno == ERANGE)
     if (!scratch_buffer_grow (&tmpbuf))
       {
 	/* We ran out of memory.  We cannot do anything but sending a
@@ -470,12 +491,15 @@ addhstbyX (struct database_dyn *db, int fd, request_header *req,
 	   error and that it does not mean the entry is not
 	   available at all.  */
 	h_errno = TRY_AGAIN;
-	errval = EAGAIN;
 	break;
       }
 
+  /* On out-of-memory or without a network connection, pass EAGAIN as
+     an error code.  This will be translated back to TRY_AGAIN in the
+     client.  Other errors with hst == NULL and error code 0 are
+     treated as HOST_NOT_FOUND.  */
   time_t timeout = cache_addhst (db, fd, req, key, hst, uid, he, dh,
-				 h_errno == TRY_AGAIN ? errval : 0, ttl);
+				 h_errno == TRY_AGAIN ? EAGAIN : 0, ttl);
   scratch_buffer_free (&tmpbuf);
   return timeout;
 }

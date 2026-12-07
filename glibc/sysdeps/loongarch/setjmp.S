@@ -31,9 +31,9 @@ END (setjmp)
 
 ENTRY (__sigsetjmp)
 #ifdef PTR_MANGLE
-	PTR_MANGLE (t0, ra, t1)
+	PTR_MANGLE (t0, ra, t1, t2)
 	REG_S t0, a0, 0*SZREG
-	PTR_MANGLE2 (t0, sp, t1)
+	PTR_MANGLE2 (t0, sp, t1, t2)
 	REG_S t0, a0, 1*SZREG
 #else
 	REG_S ra, a0, 0*SZREG
@@ -63,7 +63,7 @@ ENTRY (__sigsetjmp)
 #endif
 
 #if !IS_IN (libc) && IS_IN(rtld)
-	li.w		v0, 0
+	li.w		a0, 0
 	jirl		zero, ra, 0
 #else
 	b		__sigjmp_save

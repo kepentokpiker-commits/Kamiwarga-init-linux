@@ -1,0 +1,4 @@
+*.h
+*.h-t
+.symlinks
+.symlinks_created

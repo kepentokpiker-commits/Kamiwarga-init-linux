@@ -320,7 +320,12 @@ __pthread_mutex_lock_full (pthread_mutex_t *mutex)
 	  /* This mutex is now not recoverable.  */
 	  mutex->__data.__count = 0;
 	  int private = PTHREAD_ROBUST_MUTEX_PSHARED (mutex);
-	  lll_unlock (mutex->__data.__lock, private);
+	  /* lll_unlock cannot be used here, since it only wakes if the lock
+	     value is larger than 1, and a robust lock with FUTEX_WAITERS set
+	     is negative.  */
+	  if ((atomic_exchange_release (&mutex->__data.__lock, 0)
+	       & FUTEX_WAITERS) != 0)
+	    futex_wake ((unsigned int *) &mutex->__data.__lock, 1, private);
 	  /* FIXME This violates the mutex destruction requirements.  See
 	     __pthread_mutex_unlock_full.  */
 	  THREAD_SETMEM (THREAD_SELF, robust_head.list_op_pending, NULL);
@@ -337,10 +342,6 @@ __pthread_mutex_lock_full (pthread_mutex_t *mutex)
       THREAD_SETMEM (THREAD_SELF, robust_head.list_op_pending, NULL);
       break;
 
-    /* The PI support requires the Linux futex system call.  If that's not
-       available, pthread_mutex_init should never have allowed the type to
-       be set.  So it will get the default case for an invalid type.  */
-#ifdef __NR_futex
     case PTHREAD_MUTEX_PI_RECURSIVE_NP:
     case PTHREAD_MUTEX_PI_ERRORCHECK_NP:
     case PTHREAD_MUTEX_PI_NORMAL_NP:
@@ -418,9 +419,16 @@ __pthread_mutex_lock_full (pthread_mutex_t *mutex)
 				       NULL, private);
 	    if (e == ESRCH || e == EDEADLK)
 	      {
-		assert (e != EDEADLK
-			|| (kind != PTHREAD_MUTEX_ERRORCHECK_NP
-			    && kind != PTHREAD_MUTEX_RECURSIVE_NP));
+		if (e == EDEADLK && kind == PTHREAD_MUTEX_ERRORCHECK_NP)
+		  {
+		    /* FUTEX_LOCK_PI may return EDEADLK due to cross-thread
+		       deadlock detection, beyond the same-thread recursive
+		       check above.  Pass this error through for error-checking
+		       mutexes; otherwise, intentionally deadlock for all other
+		       mutex types.  */
+		    return __pthread_mutex_robust_error (e);
+		  }
+
 		/* ESRCH can happen only for non-robust PI mutexes where
 		   the owner of the lock died.  */
 		assert (e != ESRCH || !robust);
@@ -494,7 +502,6 @@ __pthread_mutex_lock_full (pthread_mutex_t *mutex)
 	  }
       }
       break;
-#endif  /* __NR_futex.  */
 
     case PTHREAD_MUTEX_PP_RECURSIVE_NP:
     case PTHREAD_MUTEX_PP_ERRORCHECK_NP:
@@ -534,15 +541,13 @@ __pthread_mutex_lock_full (pthread_mutex_t *mutex)
 			  >> PTHREAD_MUTEX_PRIO_CEILING_SHIFT;
 
 	    if (__pthread_current_priority () > ceiling)
-	      {
-		if (oldprio != -1)
-		  __pthread_tpp_change_priority (oldprio, -1);
-		return EINVAL;
-	      }
+	      return __pthread_mutex_priority_error (EINVAL, oldprio);
 
 	    int retval = __pthread_tpp_change_priority (oldprio, ceiling);
-	    if (retval)
-	      return retval;
+	    if (retval != 0)
+	      /* Undo the adjustment from the previous loop iteration
+		 (if any, first iteration has -1 and skips adjustment).  */
+	      return __pthread_mutex_priority_error (retval, oldprio);
 
 	    ceilval = ceiling << PTHREAD_MUTEX_PRIO_CEILING_SHIFT;
 	    oldprio = ceiling;

@@ -30,7 +30,7 @@ title      "Latvian locale for Latvia"
 source     "Latvian Standard LVS 24-93"
 address    "LU MII, Rainis boul. 29, LV-1459 Riga, Latvia"
 contact    ""
-email      "bug-glibc-locales@gnu.org"
+email      "libc-alpha@sourceware.org"
 tel        ""
 fax        ""
 language   "Latvian"
@@ -221,6 +221,7 @@ am_pm    "";""
 t_fmt_ampm  ""
 week 7;19971130;1
 first_weekday 2
+first_workday 2
 END LC_TIME
 
 LC_MESSAGES

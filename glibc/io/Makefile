@@ -197,9 +197,16 @@ tests := \
   tst-fcntl-lock-lfs \
   tst-fstatat \
   tst-fts \
+  tst-fts-bz22944 \
+  tst-fts-bz34782 \
+  tst-fts-bz34782-root \
+  tst-fts-cwdfd-follow \
+  tst-fts-follow \
   tst-fts-lfs \
+  tst-fts-newflags \
   tst-ftw-bz26353 \
   tst-ftw-bz28126 \
+  tst-ftw-bz33085 \
   tst-ftw-lnk \
   tst-futimens \
   tst-futimes \
@@ -214,6 +221,7 @@ tests := \
   tst-mkdirat \
   tst-mkfifoat \
   tst-mknodat \
+  tst-nftw-bz33882 \
   tst-open-tmpfile \
   tst-openat \
   tst-posix_fallocate \
@@ -306,7 +314,7 @@ tst-statvfs-ARGS = $(objpfx)tst-statvfs tst-statvfs.c /tmp
 
 tst-open-tmpfile-ARGS = --test-dir=$(objpfx)
 
-CFLAGS-ftwtest-time64.c += -D_TIME_BITS=64 -D_FILE_OFFSET_BITS=64
+CFLAGS-ftwtest-time64.c += $(+time64-flags) -D_FILE_OFFSET_BITS=64
 
 ifeq ($(run-built-tests),yes)
 $(objpfx)ftwtest.out: ftwtest-sh $(objpfx)ftwtest

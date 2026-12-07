@@ -211,6 +211,8 @@ install-lib-ldscripts := libpthread_syms.a
 
 include ../Makeconfig
 
+CFLAGS-pt-once.c += $(uses-callbacks)
+
 all: # Make this the default target; it will be defined in Rules.
 
 subdir_install: $(inst_libdir)/libpthread2.a $(inst_libdir)/libpthread_syms.a
@@ -256,4 +258,11 @@ $(objpfx)../libc.so: $(common-objpfx)libc.so ;
 $(addprefix $(objpfx),$(tests-static) $(xtests-static)): $(srcdir)/libpthread_syms.a $(objpfx)libpthread.a
 else
 $(addprefix $(objpfx),$(tests) $(test-srcs)): $(srcdir)/libpthread_syms.a $(objpfx)libpthread.a
+endif
+
+# Like rt, these tests prefer to be run serially.
+ifeq (yes-yes,$(run-built-tests)-$(serialize-tests))
+ifneq ($(filter %tests,$(MAKECMDGOALS)),)
+.NOTPARALLEL:
+endif
 endif

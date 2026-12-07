@@ -306,6 +306,7 @@ tests-static            = tst-field
 
 tests-internal := \
   tst-field \
+  tst-nss-readline-whitespace \
   tst-rfc3484 \
   tst-rfc3484-2 \
   tst-rfc3484-3 \
@@ -317,15 +318,19 @@ tests := \
   test-netdb \
   test-rpcent \
   testgrp \
+  tst-default-domain \
+  tst-fgetent-seek \
   tst-fgetsgent_r \
   tst-getaddrinfo \
   tst-getaddrinfo2 \
   tst-getaddrinfo3 \
+  tst-getaddrinfo4 \
   tst-gethnm \
   tst-getpw \
   tst-gshadow \
   tst-nss-getpwent \
   tst-nss-hash \
+  tst-nss-malloc-failure-getlogin_r \
   tst-nss-test1 \
   tst-nss-test2 \
   tst-nss-test4 \
@@ -341,7 +346,6 @@ tests := \
 
 xtests := \
   bug-erange \
-  tst-getaddrinfo4 \
   tst-getaddrinfo5 \
   # xtests
 
@@ -369,6 +373,12 @@ tests += tst-nss-files-hosts-getent
 tests += tst-nss-files-alias-leak
 tests += tst-nss-files-alias-truncated
 tests += tst-nss-files-network
+
+tests += tst-getnameinfo-idn-leak
+modules-names += tst-no-libidn2
+extra-test-objs += tst-no-libidn2.os
+LDFLAGS-tst-no-libidn2.so = -Wl,-soname,libidn2.so.0
+
 # tst_fgetgrent currently only works with shared libraries
 test-srcs :=  tst_fgetgrent
 ifeq ($(run-built-tests),yes)
@@ -425,23 +435,32 @@ libnss_compat-routines	:= $(addprefix compat-,grp pwd spwd initgroups) \
 
 install-others		+= $(inst_vardbdir)/Makefile
 
-# Build static module into libc if requested
 libnss_db-inhibit-o	= $(filter-out .os,$(object-suffixes))
 libnss_compat-inhibit-o	= $(filter-out .os,$(object-suffixes))
-ifeq ($(build-static-nss),yes)
 tests-static		+= tst-nss-static
-endif
 extra-test-objs		+= nss_test1.os nss_test2.os nss_test_errno.os \
 			   nss_test_gai_hv2_canonname.os
 
 ifeq ($(run-built-tests),yes)
 ifneq (no,$(PERL))
-tests-special += $(objpfx)mtrace-tst-nss-gai-hv2-canonname.out
+tests-special += \
+  $(objpfx)mtrace-tst-fgetent-seek.out \
+  $(objpfx)mtrace-tst-nss-gai-hv2-canonname.out \
+  # tests-special
+ifeq (yes,$(build-shared))
+tests-special += $(objpfx)mtrace-tst-getnameinfo-idn-leak.out
+endif
 endif
 endif
 
-generated += mtrace-tst-nss-gai-hv2-canonname.out \
-		tst-nss-gai-hv2-canonname.mtrace
+generated += \
+  mtrace-tst-fgetent-seek.out \
+  mtrace-tst-getnameinfo-idn-leak.out \
+  mtrace-tst-nss-gai-hv2-canonname.out \
+  tst-fgetent-seek.mtrace \
+  tst-getnameinfo-idn-leak.mtrace \
+  tst-nss-gai-hv2-canonname.mtrace \
+  # generated
 
 include ../Rules
 
@@ -513,6 +532,35 @@ endif
 
 $(objpfx)tst-nss-files-alias-leak.out: $(objpfx)libnss_files.so
 $(objpfx)tst-nss-files-alias-truncated.out: $(objpfx)libnss_files.so
+
+$(objpfx)tst-getaddrinfo4: \
+  $(common-objpfx)resolv/libresolv.so $(shared-thread-library)
+
+# The resolver test support starts DNS server threads.
+$(objpfx)tst-getnameinfo-idn-leak: \
+  $(common-objpfx)resolv/libresolv.so $(shared-thread-library)
+$(objpfx)tst-getnameinfo-idn-leak.out: $(objpfx)tst-no-libidn2.so
+
+$(objpfx)tst-default-domain: $(objpfx)nisdomain.os
+
+tst-fgetent-seek-ENV = \
+  MALLOC_TRACE=$(objpfx)tst-fgetent-seek.mtrace \
+  LD_PRELOAD=$(common-objpfx)malloc/libc_malloc_debug.so
+$(objpfx)mtrace-tst-fgetent-seek.out: $(objpfx)tst-fgetent-seek.out
+	{ test -r $(objpfx)tst-fgetent-seek.mtrace \
+	|| ( echo "tst-fgetent-seek.mtrace does not exist"; exit 77; ) \
+	&& $(common-objpfx)malloc/mtrace \
+	$(objpfx)tst-fgetent-seek.mtrace; } > $@; \
+	$(evaluate-test)
+
+tst-getnameinfo-idn-leak-ENV = \
+		MALLOC_TRACE=$(objpfx)tst-getnameinfo-idn-leak.mtrace \
+		LD_PRELOAD=$(common-objpfx)/malloc/libc_malloc_debug.so
+$(objpfx)mtrace-tst-getnameinfo-idn-leak.out: \
+  $(objpfx)tst-getnameinfo-idn-leak.out
+	$(common-objpfx)malloc/mtrace \
+	  $(objpfx)tst-getnameinfo-idn-leak.mtrace > $@; \
+	$(evaluate-test)
 
 tst-nss-gai-hv2-canonname-ENV = \
 		MALLOC_TRACE=$(objpfx)tst-nss-gai-hv2-canonname.mtrace \

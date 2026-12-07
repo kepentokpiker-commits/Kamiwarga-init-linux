@@ -33,7 +33,7 @@ title      "Ukrainian Language Locale for Ukraine"
 source     ""
 address    ""
 contact    "GNU libc maintainers"
-email      "bug-glibc-locales@gnu.org"
+email      "libc-alpha@sourceware.org"
 tel        ""
 fax        ""
 language   "Ukrainian"
@@ -881,6 +881,7 @@ am_pm     "";""
 % Define the first day of the week to be displayed in a calendar.
 % This weekday is relative to the date defined in the <week> keyword.
 first_weekday 2
+first_workday 2
 
 % Example:
 %

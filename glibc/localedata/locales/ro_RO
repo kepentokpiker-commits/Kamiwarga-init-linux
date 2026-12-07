@@ -32,7 +32,7 @@ title      "Romanian locale for Romania"
 source     "RAP"
 address    "Sankt Jorgens Alle 8, DK-1615 Kobenhavn V, Danmark"
 contact    ""
-email      "bug-glibc-locales@gnu.org"
+email      "libc-alpha@sourceware.org"
 tel        ""
 fax        ""
 language   "Romanian"
@@ -257,6 +257,7 @@ t_fmt_ampm ""
 date_fmt       "%A %-e %B %Y, %H:%M:%S %z"
 week 7;19971130;1
 first_weekday 2
+first_workday 2
 END LC_TIME
 
 

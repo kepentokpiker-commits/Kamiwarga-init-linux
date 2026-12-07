@@ -1,0 +1,272 @@
+#
+# Copyright (C) 2001-2004 Sistina Software, Inc. All rights reserved.
+# Copyright (C) 2004-2026 Red Hat, Inc. All rights reserved.
+#
+# This file is part of LVM2.
+#
+# This copyrighted material is made available to anyone wishing to use,
+# modify, copy, or redistribute it subject to the terms and conditions
+# of the GNU General Public License v.2.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software Foundation,
+# Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
+
+srcdir = @srcdir@
+top_srcdir = @top_srcdir@
+top_builddir = @top_builddir@
+abs_top_builddir = @abs_top_builddir@
+abs_top_srcdir = @abs_top_srcdir@
+
+SUBDIRS = libdm conf daemons include lib libdaemon man scripts tools
+
+ifeq ("@UDEV_RULES@", "yes")
+  SUBDIRS += udev
+endif
+
+ifeq ("@INTL@", "yes")
+  SUBDIRS += po
+endif
+
+# The test suite is built outside SUBDIRS, but clean visits it like a subdir.
+CLEAN_SUBDIRS = $(SUBDIRS) test
+
+# List every directory, not just the ones this build enabled: distclean
+# also has to clean what an earlier configuration left behind.
+DISTCLEAN_SUBDIRS = conf include man test scripts \
+	libdaemon lib tools daemons libdm udev po
+DISTCLEAN_DIRS += lcov_reports*
+DISTCLEAN_TARGETS += config.cache config.log config.status make.tmpl
+
+include make.tmpl
+
+include $(top_srcdir)/test/unit/Makefile
+
+lib: include libdaemon libdm
+daemons: lib libdaemon tools
+scripts: lib
+tools: lib libdaemon
+po: tools daemons
+man: tools
+all_man: tools
+test: tools daemons
+unit-test run-unit-test: test libdm
+
+daemons.device-mapper: libdm.device-mapper
+tools.device-mapper: libdm.device-mapper
+device-mapper: tools.device-mapper daemons.device-mapper man.device-mapper
+device_mapper: device-mapper
+
+conf.generate man.generate: tools
+
+lib.cppcheck tools.cppcheck daemons.cppcheck: include.cppcheck
+lib.gccanalyze tools.gccanalyze daemons.gccanalyze: include.gccanalyze
+
+ifeq ("@INTL@", "yes")
+lib.pofile: include.pofile
+tools.pofile: lib.pofile
+daemons.pofile: lib.pofile
+po.pofile: tools.pofile daemons.pofile libdm.pofile
+pofile: po.pofile
+endif
+
+ifneq ("$(CFLOW_CMD)", "")
+tools.cflow: include.cflow libdm.cflow lib.cflow
+daemons.cflow: tools.cflow
+endif
+
+INDEX_DIRS = base daemons include lib libdaemon scripts tools libdm test
+ifneq ("$(CSCOPE_CMD)", "")
+cscope.out:
+	$(SHOW) "    [CSCOPE] $@"
+	$(Q) $(CSCOPE_CMD) -b -R $(patsubst %,-s%,$(addprefix $(srcdir)/,$(INDEX_DIRS)))
+all: cscope.out
+endif
+DISTCLEAN_TARGETS += cscope.out
+CLEAN_DIRS += autom4te.cache
+
+CHECK_TARGETS = check check_system check_cluster check_local \
+	check_local_extended check_devicesfile check_lvmpolld \
+	check_lvmlockd_test check_lvmlockd_dlm \
+	check_lvmlockd_idm check_lvmlockd_sanlock check_scripts
+
+.PHONY: $(CHECK_TARGETS)
+$(CHECK_TARGETS): test
+	$(MAKE) -C test $@
+
+# how to use parenthesis in makefiles
+leftparen := (
+LVM_VER := $(firstword $(subst $(leftparen), ,$(LVM_VERSION)))
+VER := LVM2.$(LVM_VER)
+# release file name
+FILE_VER := $(VER).tgz
+CLEAN_TARGETS += $(FILE_VER) $(FILE_VER)-list
+CLEAN_DIRS += $(rpmbuilddir)
+
+.PHONY: dist force rpm
+force:
+
+dist: $(FILE_VER)
+
+# The archive is built from HEAD, which no file timestamp can represent,
+# so always rebuild it. Keep it a real target, not phony: .DELETE_ON_ERROR
+# removes it when tar fails, while a phony target would leave a truncated
+# archive behind. A failure before tar leaves the previous archive.
+$(FILE_VER): force
+	$(SHOW) "    [DIST] $@"
+	$(Q) set -e; trap '$(RM) $@-list' EXIT; \
+	(cd $(top_srcdir) && git ls-tree -rz --name-only HEAD) > $@-list; \
+	tar -czf $@ -C $(top_srcdir) --transform "s,^,$(VER)/," \
+		--null -T $(abspath $@-list)
+
+rpm: dist
+	$(SHOW) "    [RPM] $(FILE_VER)"
+	$(Q) $(RM) -r $(rpmbuilddir)/SOURCES
+	$(Q) $(MKDIR_P) $(rpmbuilddir)/SOURCES
+	$(Q) $(LN_S) -f $(abs_top_builddir)/$(FILE_VER) $(rpmbuilddir)/SOURCES
+	$(Q) $(LN_S) -f $(abs_top_srcdir)/spec/build.inc $(rpmbuilddir)/SOURCES
+	$(Q) $(LN_S) -f $(abs_top_srcdir)/spec/macros.inc $(rpmbuilddir)/SOURCES
+	$(Q) $(LN_S) -f $(abs_top_srcdir)/spec/packages.inc $(rpmbuilddir)/SOURCES
+	$(Q) DM_VER=$$(cut -d- -f1 $(top_srcdir)/VERSION_DM);\
+	GIT_VER=0; \
+	if GIT_DESC=$$(cd $(top_srcdir) && git describe --long); then \
+		GIT_COUNT=$${GIT_DESC%-*}; \
+		GIT_VER=$${GIT_COUNT##*-}.$${GIT_DESC##*-}; \
+	fi; \
+	$(SED) -e "s,\(device_mapper_version\) [0-9.]*$$,\1 $$DM_VER," \
+	    -e "s,^\(Version:[^0-9%]*\)[0-9.]*$$,\1 $(LVM_VER)," \
+	    -e "s,^\(Release:[^0-9%]*\)[0-9.]\+,\1 $$GIT_VER," \
+	    $(top_srcdir)/spec/source.inc >$(rpmbuilddir)/SOURCES/source.inc
+	$(Q) LC_ALL=C date '+* %a %b %d %Y LVM Development Team <linux-lvm@lists.linux.dev>' >$(rpmbuilddir)/SOURCES/changelog.inc
+	$(Q) V=$(V) rpmbuild -v --define "_topdir $(rpmbuilddir)" -ba $(top_srcdir)/spec/lvm2.spec
+
+.PHONY: install_system_dirs
+install_system_dirs:
+	$(SHOW) "    [INSTALL] $(DEFAULT_SYS_DIR)"
+	$(Q) $(INSTALL_DIR) $(DESTDIR)$(DEFAULT_SYS_DIR)
+	$(Q) $(INSTALL_ROOT_DIR) $(DESTDIR)$(DEFAULT_SYS_DIR)/devices
+	$(Q) $(INSTALL_ROOT_DIR) $(DESTDIR)$(DEFAULT_ARCHIVE_DIR)
+	$(Q) $(INSTALL_ROOT_DIR) $(DESTDIR)$(DEFAULT_BACKUP_DIR)
+	$(Q) $(INSTALL_ROOT_DIR) $(DESTDIR)$(DEFAULT_CACHE_DIR)
+	$(Q) $(INSTALL_ROOT_DIR) $(DESTDIR)$(DEFAULT_LOCK_DIR)
+	$(Q) $(INSTALL_ROOT_DIR) $(DESTDIR)$(DEFAULT_RUN_DIR)
+	$(Q) $(INSTALL_ROOT_DATA) /dev/null $(DESTDIR)$(DEFAULT_CACHE_DIR)/.cache
+	$(Q) $(INSTALL_ROOT_DIR) $(DESTDIR)/var/lib/lvm
+
+# These three only install files from scripts.
+install_initscripts install_systemd_units install_tmpfiles_configuration:
+	$(MAKE) -C scripts $@
+
+all_man install_all_man:
+	$(MAKE) -C man $@
+
+# lvm2-activation-generator went away with the static autoactivation code,
+# so there is nothing left to install; keep the target for spec/build.inc
+# and other build scripts that still call it.
+install_systemd_generators:
+
+help:
+	@echo; echo "Available targets:"
+	@echo "  all			Default target."
+	@echo "  all_man		Build all man pages with generators."
+	@echo "  clean			Remove all compile files."
+	@echo "  cppcheck		Run cppcheck static analysis."
+	@echo "  device-mapper		Device mapper part of lvm2."
+	@echo "  dist			Generate distributable file."
+	@echo "  distclean		Remove all build files."
+	@echo "  gccanalyze		Run GCC -fanalyzer static analysis."
+	@echo "  generate		Generate man pages for sources."
+	@echo "  help			Display callable targets."
+	@echo "  install		Install all files."
+	@echo "  install_all_man	Install all man pages."
+	@echo "  install_device-mapper	Install device mapper files."
+	@echo "  install_initscripts	Install initialization scripts."
+	@echo "  install_lvm2		Install lvm2 files."
+	@echo "  install_systemd_units	Install systemd units."
+	@echo "  lcov			Generate lcov output (html + txt)."
+	@echo "  lcov-dated		Generate lcov with timedate suffix."
+	@echo "  lcov-reset		Reset lcov counters."
+	@echo "  man			Build man pages."
+	@echo "  print-VARIABLE	Resolve make variable."
+	@echo "  rpm			Build rpm."
+	@echo "  run-unit-test		Run unit tests."
+	@echo "  tags			Generate ctags file."
+
+.PHONY: lcov-reset lcov lcov_report lcov-dated
+
+# configure substitutes lcov and genhtml only for a build configured with
+# --enable-profiling, and then requires both; without them the four names
+# stay phony but have no commands, so make lcov does nothing.
+ifneq ("$(LCOV)", "")
+ifneq (,$(filter lcov-dated,$(MAKECMDGOALS)))
+LCOV_REPORTS_DIR := lcov_reports-$(shell date +%Y%m%d%H%M%S)
+lcov-dated: lcov
+else
+LCOV_REPORTS_DIR := lcov_reports
+endif
+
+lcov-reset:
+	$(Q) $(LCOV) --zerocounters --directory $(top_builddir)
+
+# CI runs this target on machines where coverage data may be missing or
+# unreadable: a failed report must not fail the build. The steps stay
+# strict in lcov_report, which can be run alone to debug the report.
+lcov:
+	$(Q) $(MAKE) --no-print-directory lcov_report \
+		LCOV_REPORTS_DIR=$(LCOV_REPORTS_DIR) || \
+		echo >&2 "Coverage report generation failed; no report produced"
+
+lcov_report:
+	$(SHOW) "    [LCOV] $(LCOV_REPORTS_DIR)"
+	$(Q)- find . -name '*.gc[dn][ao]' ! -newer make.tmpl -delete
+	$(Q) set -e; unreadable=$$(find $(top_builddir) -type f -name '*.gcda' ! -readable -print -quit); \
+	if test -n "$$unreadable"; then \
+		echo >&2 "Cannot read coverage counters: $$unreadable"; \
+		echo >&2 "Make the .gcda files readable or run make lcov with the same privileges as the tests."; \
+		exit 1; \
+	fi
+	$(Q) $(RM) -rf $(LCOV_REPORTS_DIR)
+	$(Q) $(MKDIR_P) $(LCOV_REPORTS_DIR)
+	$(Q) $(LCOV) --capture --directory $(top_builddir) --ignore-errors source,negative,gcov \
+		--output-file $(LCOV_REPORTS_DIR)/out.info
+	$(Q) test -s $(LCOV_REPORTS_DIR)/out.info || { echo >&2 "No coverage data captured"; exit 1; }
+	$(Q) $(GENHTML) -o $(LCOV_REPORTS_DIR) --ignore-errors source \
+		$(LCOV_REPORTS_DIR)/out.info
+	@# Text coverage: summary + per-file gcov + uncovered-line extracts
+	$(Q) $(MKDIR_P) $(LCOV_REPORTS_DIR)/txt
+	$(Q) $(LCOV) --list $(LCOV_REPORTS_DIR)/out.info \
+		--ignore-errors source,negative \
+		> $(LCOV_REPORTS_DIR)/txt/summary.txt
+	@# Keep only the primary source from gcov's combined source and header output.
+	$(Q) tmp=$(LCOV_REPORTS_DIR)/txt/$@-t; trap '$(RM) "$$tmp"' EXIT; \
+	for gcda in $$(find $(top_builddir) -name '*.gcda' 2>/dev/null); do \
+		dir=$$(dirname "$$gcda"); \
+		base=$$(basename "$$gcda" .gcda); \
+		src="$$base.c"; \
+		out=$(LCOV_REPORTS_DIR)/txt/$$(echo "$$dir/$$src" | $(SED) 's|^\./||;s|/|__|g'); \
+		( cd "$$dir" && gcov -b -t "$$base.gcda" ) > "$$tmp" 2>/dev/null || continue; \
+		$(AWK) -v src="$$src" '/^ *-: *0:Source:/ { \
+			file = $$0; sub(/^ *-: *0:Source:/, "", file); sub(/^.*\//, "", file); \
+			keep = (file == src) \
+		} keep' "$$tmp" > "$$out.gcov" || exit 1; \
+		test -s "$$out.gcov" || { $(RM) "$$out.gcov"; continue; }; \
+		$(GREP) -n -B2 -A2 '^\s*#####:' \
+			"$$out.gcov" > "$$out.uncov" 2>/dev/null; \
+		test -s "$$out.uncov" || $(RM) "$$out.uncov"; \
+	done
+	@echo "HTML report:      $(LCOV_REPORTS_DIR)/index.html"
+	@echo "Coverage summary: $(LCOV_REPORTS_DIR)/txt/summary.txt"
+	@echo "Full gcov files:  $(LCOV_REPORTS_DIR)/txt/*.gcov"
+	@echo "Uncovered lines:  $(LCOV_REPORTS_DIR)/txt/*.uncov"
+endif
+
+.PHONY: tags
+ifneq ("$(CTAGS_CMD)", "")
+tags:
+	$(SHOW) "    [TAGS] tags"
+	$(Q) dirs="$(addprefix $(top_srcdir)/,$(INDEX_DIRS))"; \
+	test -f tags && test -z "$$(find $$dirs -type f -name '*.[ch]' -newer tags -print -quit 2>/dev/null)" || \
+	{ $(RM) tags; find $$dirs -maxdepth 5 -type f -name '*.[ch]' -exec $(CTAGS_CMD) -a '{}' +; }
+endif
+
+CLEAN_TARGETS += tags

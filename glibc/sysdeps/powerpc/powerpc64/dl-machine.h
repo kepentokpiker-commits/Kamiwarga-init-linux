@@ -304,6 +304,8 @@ BODY_PREFIX "_dl_start_user:\n"						\
 
 /* A reloc type used for ld.so cmdline arg lookups to reject PLT entries.  */
 #define ELF_MACHINE_JMP_SLOT	R_PPC64_JMP_SLOT
+#define ELF_MACHINE_IRELATIVE	R_PPC64_IRELATIVE
+#define ELF_MACHINE_IRELATIVE_PLT R_PPC64_JMP_IREL
 
 /* We define an initialization function to initialize HWCAP/HWCAP2 and
    platform data so it can be copied into the TCB later.  This is called
@@ -441,7 +443,8 @@ elf_machine_runtime_setup (struct link_map *map, struct r_scope_elem *scope[],
 
 #if _CALL_ELF == 2
 extern void attribute_hidden _dl_error_localentry (struct link_map *map,
-						   const Elf64_Sym *refsym);
+						   const Elf64_Sym *refsym)
+     __attribute__ ((__noreturn__));
 
 /* If the PLT entry resolves to a function in the same object, return
    the target function's local entry point offset if usable.  */
@@ -604,11 +607,6 @@ ppc_init_fake_thread_pointer (void)
 
 #define dont_expect(X) __builtin_expect ((X), 0)
 
-extern void attribute_hidden _dl_reloc_overflow (struct link_map *map,
-						 const char *name,
-						 Elf64_Addr *const reloc_addr,
-						 const Elf64_Sym *refsym);
-
 static inline void __attribute__ ((always_inline))
 elf_machine_rela_relative (Elf64_Addr l_addr, const Elf64_Rela *reloc,
 			   void *const reloc_addr_arg)
@@ -627,7 +625,7 @@ elf_machine_tprel (struct link_map *map,
 #ifndef RTLD_BOOTSTRAP
   if (sym_map)
     {
-      CHECK_STATIC_TLS (map, sym_map);
+      CHECK_STATIC_TLS (map, sym_map, sym);
 #endif
       return TLS_TPREL_VALUE (sym_map, sym, reloc);
 #ifndef RTLD_BOOTSTRAP
@@ -740,7 +738,7 @@ elf_machine_rela (struct link_map *map, struct r_scope_elem *scope[],
 	  if (sym_map != NULL)
 	    {
 # ifndef SHARED
-	      CHECK_STATIC_TLS (map, sym_map);
+	      CHECK_STATIC_TLS (map, sym_map, sym);
 # else
 	      if (TRY_STATIC_TLS (map, sym_map))
 # endif

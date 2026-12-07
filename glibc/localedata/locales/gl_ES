@@ -28,7 +28,7 @@ title      "Galician locale for Spain"
 source     "GPUL"
 address    "Facultade de Informática, Campus de Elviña, s//n, 15071 A Coruña, Spain"
 contact    ""
-email      "bug-glibc-locales@gnu.org"
+email      "libc-alpha@sourceware.org"
 tel        ""
 fax        ""
 language   "Galician"
@@ -75,9 +75,9 @@ positive_sign        ""
 negative_sign        "-"
 int_frac_digits      2
 frac_digits          2
-p_cs_precedes        1
+p_cs_precedes        0
 p_sep_by_space       1
-n_cs_precedes        1
+n_cs_precedes        0
 n_sep_by_space       1
 p_sign_posn          1
 n_sign_posn          1
@@ -127,6 +127,7 @@ am_pm   "";""
 t_fmt_ampm ""
 week 7;19971130;4
 first_weekday 2
+first_workday 2
 END LC_TIME
 
 LC_PAPER

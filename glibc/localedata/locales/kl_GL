@@ -31,7 +31,7 @@ title      "Greenlandic locale for Greenland"
 source     "Danish Standards Association"
 address    "Kollegievej 6, DK-2920 Charlottenlund, Danmark"
 contact    ""
-email      "bug-glibc-locales@gnu.org"
+email      "libc-alpha@sourceware.org"
 tel        ""
 fax        ""
 language   "Kalaallisut"
@@ -119,6 +119,7 @@ am_pm       "";""
 t_fmt_ampm  ""
 week 7;19971130;1
 first_weekday 2
+first_workday 2
 END LC_TIME
 
 LC_MESSAGES

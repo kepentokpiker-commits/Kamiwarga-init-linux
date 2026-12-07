@@ -36,17 +36,19 @@
 ENTRY (MEMSET)
 .option push
 .option arch, +v
+    beqz num, L(done)
     mv dst_ptr, dst
 
     vsetvli ivl, num, e8, ELEM_LMUL_SETTING, ta, ma
     vmv.v.x vdata, value
 L(loop):
+    vsetvli ivl, num, e8, ELEM_LMUL_SETTING, ta, ma
     vse8.v vdata, (dst_ptr)
     sub num, num, ivl
     add dst_ptr, dst_ptr, ivl
-    vsetvli ivl, num, e8, ELEM_LMUL_SETTING, ta, ma
     bnez num, L(loop)
 
+L(done):
     ret
 .option pop
 END (MEMSET)

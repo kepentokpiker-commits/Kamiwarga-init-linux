@@ -17,6 +17,8 @@ Dynamic linkers are sometimes called @dfn{dynamic loaders}.
 * Dynamic Linker Environment Variables:: Environment variables that control the
                                           dynamic linker.
 * Dynamic Linker Introspection::    Interfaces for querying mapping information.
+* Dynamic Linker Auditing::     Auditing interface.
+* Indirect Functions::          Selecting function implementations at load time.
 * Dynamic Linker Hardening::    Avoiding unexpected issues with dynamic linking.
 @end menu
 
@@ -554,13 +556,23 @@ The namespace identifier of @var{handle} is written to
 @code{*@var{arg}}.  The @var{arg} argument must be the address of an
 object of type @code{Lmid_t}.
 
+@item RTLD_DI_ORIGIN_PATH
+The @code{$ORIGIN} dynamic string token pointer for @var{handle} is written
+to @code{*@var{arg}}.  The @var{arg} argument must be the address of a
+@code{const char *}.  If the @code{$ORIGIN} could not be determined, the
+function still returns 0 but writes a null pointer to @code{*@var{arg}}.
+The returned string is only valid as long as the corresponding handle is
+valid.  Accessing it after @code{dlclose} has been called for the
+corresponding @var{handle} is undefined behavior.
+
 @item RTLD_DI_ORIGIN
 The value of the @code{$ORIGIN} dynamic string token for @var{handle} is
 written to the character array starting at @var{arg} as a
 null-terminated string.
 
-This request type should not be used because it is prone to buffer
-overflows.
+This request type has been deprecated because it is prone to buffer
+overflows and should therefore not be used.  Instead,
+@code{RTLD_DI_ORIGIN_PATH} described above should be used.
 
 @item RTLD_DI_SERINFO
 @itemx RTLD_DI_SERINFOSIZE
@@ -725,6 +737,691 @@ A bit mask used to signal that the object contains SFrame data.  See
 
 @end table
 
+@node Dynamic Linker Auditing
+@section Dynamic Linker Auditing
+@cindex Auditing
+@cindex LD_AUDIT
+
+The dynamic linker's auditing interface allows external code to
+observe and affect the loading of dynamic objects.  As this allows the
+external code to modify the operation of the program, great care
+should be taken when creating and deploying audit modules (auditors).
+
+Audit modules should include @file{link.h} to import constants and
+prototypes used by the audit API.  Note that the audit interface is an
+extension to @theglibc{} so requires @code{_GNU_SOURCE} to be defined
+before including @file{link.h}.
+
+Note that while auditors can do pretty much anything to the audited
+program, anything other than the uses documented here is not
+supported.
+
+@menu
+* Audit Module Loading::  How modules are selected and loaded.
+* Audit API Callbacks::   Audit functions called by the dynamic linker.
+@end menu
+
+@node Audit Module Loading
+@subsection Audit Module Loading
+
+An audit module (auditor) is a shared object (plus its
+@code{DT_NEEDED} dependencies) that is loaded very early in the
+dynamic loading process in its own link namespace.  An auditor can load
+a set of support libraries into its link namespace and the symbols
+that these libraries define will be invisible to the main executable
+and its dependencies.  For example, each auditor may load its own
+libstdc++, which may be incompatible with those used by the main
+executable and/or other auditors, and will have its own copy of glibc
+itself (separate malloc, heap, stdio, etc.).  Despite the fact that an
+auditor in its own link namespace is somewhat isolated from the main
+executable and other auditors, auditors and the main executable share
+@file{ld.so} and process state, including Linux namespaces (distinct
+from link namespaces), process ID, and file descriptors.
+
+Once an auditor is loaded, the dynamic loader will call functions in
+the auditor to report key actions in the load process---associated
+with itself, other auditors, the executable, and any shared objects.
+Example actions include opening a shared object, binding a symbol, or
+completion of changes to the link map.  While an auditor receives
+notifications of all dynamic linker actions on behalf of the main
+executable and its shared objects, as explained later, an auditor
+only receives limited notifications about its own actions or those of
+other auditors.
+
+Auditors are specified by four methods, each of which specifies a
+colon-separated list of auditors:
+
+@table @code
+
+@item LD_AUDIT
+The @code{LD_AUDIT} environment variable.
+
+@item --audit
+If the dynamic linker is invoked manually, it allows an @code{--audit}
+command line parameter followed by a list of auditors.
+
+@item DT_AUDIT
+If the main program has a @code{DT_AUDIT} dynamic tag, that tag
+specifies a list of auditors.
+
+@item DT_DEPAUDIT
+If the main program has a @code{DT_DEPAUDIT} dynamic tag, that tag is
+a separate tag for auditors that are requested not by the main object,
+but by one of the shared objects it was linked against.
+
+@end table
+
+Auditors are loaded in the order of the table above: first those from
+@code{LD_AUDIT}, then those from @code{--audit}, @code{DT_AUDIT}, and
+@code{DT_DEPAUDIT}.  For each callback the dynamic loader calls, the
+modules will be called in the order in which they were loaded.
+
+Note that @code{--audit} may occur multiple times.  The limit on the
+number of colon-separated lists is currently 16.  The limit on the
+number of auditors currently defaults to 12 due to limits on remaining
+namespaces (@pxref{Dynamic Linking Tunables}).  The program will fail
+to start if too many auditors are requested.  Every auditor named
+counts towards that limit, including ones that cannot be loaded or
+that @code{la_version} rejects, because the names are counted before
+any auditor is loaded.  An auditor that cannot be loaded is reported
+with an error message, and the program runs without it.
+
+As each auditor is loaded, its @code{la_version} callback is called to
+ensure the module supports the API version the dynamic loader is
+using.  Auditors which do not are unloaded.  Once an auditor is
+loaded, it may audit the loading of further auditors@footnote{The
+current implementation sends events for the searching and loading, but
+nothing significant after that.  This may be intentional or it may be
+a bug, and auditors should assume auditing auditors is unsupported but
+plan for such events.}.  Each auditor is loaded into its own
+namespace, that is, any symbols exported by the auditor will not be
+visible to the main program or other auditors.
+
+If the program running is @code{AT_SECURE} (for example, set-user-id
+programs), auditors are limited to secure auditors---auditor names
+must not include @samp{/} characters and will only be searched for in
+standard directories (ignoring @file{ld.so.cache}).  Additionally,
+such auditors must themselves be set-user-id, and have names less than
+255 characters long.
+
+@node Audit API Callbacks
+@subsection Audit API Callbacks
+
+Each auditor provides one or more callbacks in the form of global
+functions that the dynamic linker may call.  @code{la_version} is
+required of all auditors, but every other callback is optional.  The
+auditor defines the callback if it wants those events.
+
+Each auditor may associate private data with each shared object in the
+system via a word of storage in ld.so (as a @code{uintptr_t}, so type
+casting is always needed when storing pointers).  There is one word of
+private data per shared object, per auditor.
+
+This word may be an index into an array, a bitmask, or a pointer, and
+the address of it is passed to most callbacks.  This word is
+initialized just before calling @code{la_objopen} (or, for the first
+object in a new namespace, @code{la_activity}), to be a pointer to the
+link map for the shared object.  The auditor may choose to initialize
+it to something else (typically in @code{la_objopen()}) in order to
+store more or different data per object.  There is no guaranteed way
+to free or clean up allocated data used for this purpose, but a
+reasonable option is to clean it up in @code{la_objclose()} @emph{and}
+set the word to zero at that time.  With that, all callbacks would
+need to check for a zero word and assume the related object has been
+or is being closed.
+
+@deftypefun {unsigned int} la_version (unsigned int @var{version})
+This mandatory callback is called when the auditor is loaded.  It is
+passed the API version the dynamic linker is using.  It should return
+the API version the module is using, or zero to silently unload the
+module.  If the module and the dynamic linker are using incompatible
+API versions, the auditor is unloaded and an error is printed.  The
+expectation is that the module will return the @code{LAV_CURRENT}
+value from @file{link.h}.
+
+Note that @code{la_version()} may return values other than
+@code{LAV_CURRENT} if it has knowledge of what the various versions
+provide and can adapt to the @var{version} given, but doing this is
+outside the scope of this document.  This may be complicated by
+@code{LAV_CURRENT} being different for different architectures.
+
+@end deftypefun
+
+@deftypefun void la_activity (uintptr_t *@var{privdata}, unsigned int @var{flag})
+This callback is used to signal activity in a namespace.
+@var{privdata} points to the private data for a shared object in that
+namespace.  The @var{flag} is one of the following:
+
+@table @code
+
+@item LA_ACT_ADD
+A shared object is being added to the namespace.  Further additions
+are not signalled until the namespace is marked consistent again.
+
+@item LA_ACT_DELETE
+A shared object is being removed from the namespace.  Further
+deletions will not be signalled until the namespace is marked
+consistent again.
+
+@item LA_ACT_CONSISTENT
+All adds or deletes are complete for this namespace.  After this
+callback, the namespace is considered consistent, and further
+additions or deletions will cause another activity callback.  Note
+that this callback will not happen if the namespace is empty.
+
+@end table
+
+@end deftypefun
+
+@deftypefun {char *} la_objsearch (const char *@var{name}, uintptr_t *@var{privdata}, unsigned int @var{flag})
+Called when the dynamic linker tries to locate a shared object to load
+it.  @var{name} is the name of the object to be loaded.  The callback
+must return @var{name} if it does not want to change the loader's
+behavior.  Otherwise, it may return a different string to change the
+object to be searched for.  For @code{LA_SER_ORIG}, @var{name} is the
+name as requested, such as a @code{DT_NEEDED} entry (like
+@file{libfoo.so.1}) or the string passed to @code{dlopen}.  If it
+contains a slash, no search is done and there are no further calls.
+For the other flags, it is the path of the file about to be tried
+(like @file{/usr/lib/libfoo.so.1}).
+
+If the auditor returns an alternate string for this callback, the
+string must remain valid for the duration of the application.  There
+is no mechanism for freeing any allocated memory.  The alternate
+string will be passed to the remaining auditors in the audit chain,
+unless an auditor returns @code{NULL}, which terminates the chain.
+A @code{NULL} returned for @code{LA_SER_ORIG} causes that object to
+not be loaded at all, while a @code{NULL} for other flags causes that
+path to be skipped.
+
+The @var{privdata} points to the private data for the object doing the
+search.  The @var{flag} is one of the following:
+
+@table @code
+
+@item LA_SER_ORIG
+The dynamic linker is starting a search for @var{name}, usually via a
+call to @code{dlopen()} or a @code{DT_NEEDED} entry.  A callback with
+this flag will happen before a callback with any of the other flags,
+which indicate progress through the search.
+
+@item LA_SER_LIBPATH
+The dynamic loader is searching for @var{name} in one of the paths
+specified by @code{LD_LIBRARY_PATH}.
+
+@item LA_SER_RUNPATH
+The dynamic loader is searching for @var{name} in one of the paths
+specified by @code{DT_RPATH} or @code{DT_RUNPATH}.
+
+@item LA_SER_CONFIG
+The dynamic loader is trying a candidate for @var{name} in the paths
+stored in @file{ld.so.cache}.
+
+@item LA_SER_DEFAULT
+The dynamic loader is searching for @var{name} in one of the
+default paths hardcoded in the dynamic linker itself.
+
+@item LA_SER_SECURE
+Unused.
+
+@end table
+
+@end deftypefun
+
+@deftypefun {unsigned int} la_objopen (struct link_map *@var{map}, Lmid_t @var{lmid}, uintptr_t *@var{privdata})
+Called when a shared object is loaded, including the main, ld.so, and
+vDSO objects.  Unlike @code{la_activity} this callback is called once
+for each object.  @var{map} is the link map for the object.  The
+@var{privdata} points to the private data for the object being loaded,
+is initialized to @var{map} before this callback@footnote{As if this
+callback did @code{*privdata = (uintptr_t) map}}, and may be
+initialized to point to auditor-specific data by this callback.
+@var{lmid} is the namespace the object was loaded into, either
+@code{LM_ID_BASE} for the base namespace, or some other value for
+namespaces created with @code{dlmopen()}.
+
+The value returned by this callback is a bitmask of zero or more of
+these flags:
+
+@table @code
+
+@item LA_FLG_BINDTO
+Audit symbols bound to this object.
+
+@item LA_FLG_BINDFROM
+Audit symbols bound from this object.
+
+@end table
+
+@end deftypefun
+
+@deftypefun {unsigned int} la_objclose (uintptr_t *@var{privdata})
+Called when a shared object is unloaded by @code{dlclose}, and at
+process exit, after its destructors have run, for every non-auditor
+object that is still loaded (except the vDSO).  This is called after
+@code{la_activity} signals its deletion.  The return value is ignored.
+
+@end deftypefun
+
+@deftypefun void la_preinit (uintptr_t *@var{privdata})
+This callback is called after ELF constructors, just before
+@code{main} is called.  The @var{privdata} always points to the
+private data for the main application.
+
+@end deftypefun
+
+@deftypefun uintptr_t la_symbind32 (Elf32_Sym *@var{sym}, unsigned int @var{ndx}, uintptr_t *@var{refdata}, uintptr_t *@var{defdata}, unsigned int *@var{flags}, const char *@var{symname})
+@deftypefunx uintptr_t la_symbind64 (Elf64_Sym *@var{sym}, unsigned int @var{ndx}, uintptr_t *@var{refdata}, uintptr_t *@var{defdata}, unsigned int *@var{flags}, const char *@var{symname})
+Called when a binding occurs between the reference to a symbol
+@var{symname} and its definition @var{sym}.  @var{refdata} points to
+the private data for the object referencing the symbol, and
+@var{defdata} points to the private data for the object providing the
+definition of the symbol.  @var{ndx} is the index of the symbol in the
+symbol table of the shared object in which it is defined.
+
+This callback will be called only for symbols in objects where
+@code{la_objopen} returned a nonzero value.  It will also only be
+called for symbols that represent a function call and use the PLT for
+that call, and for queries from @code{dlsym}/@code{dlvsym}.  For
+@code{dlsym}/@code{dlvsym}, either @code{LA_FLG_BINDFROM} must have
+been returned for the referencing object, or @code{LA_FLG_BINDTO} for
+the defining object.  For all other cases, both flags must be set.
+
+This callback is actually one of two callbacks, either
+@code{la_symbind32} or @code{la_symbind64}, with corresponding
+@code{Elf32_Sym} or @code{Elf64_Sym} parameters.  Both callbacks
+function the same other than the symbol size.  The auditor may define
+either or both, but if both, only one is ever called---the one that
+corresponds to the application's architecture.
+
+@var{flags} points to a bitmask which may include any of the following:
+
+@table @code
+@item LA_SYMB_NOPLTENTER
+@itemx LA_SYMB_NOPLTEXIT
+The auditor may add these flags to *@var{flags} to request skipping
+callbacks for the architecture-specific la_pltenter and/or la_pltexit
+events.  Note that to avoid the performance overhead associated with
+the PLT callback hooks, all auditors must have neither an
+@code{la_pltenter} nor an @code{la_pltexit} callback.
+
+@item LA_SYMB_STRUCTCALL
+Unused.
+
+@item LA_SYMB_DLSYM
+The symbol is being bound due to a @code{dlsym()} or @code{dlvsym()}
+call.
+
+@item LA_SYMB_ALTVALUE
+The symbol's value has been altered by an earlier auditor's
+@code{la_symbind} callback.
+
+@end table
+
+The value returned by @code{la_symbind()} is used as the address of
+the symbol.  The auditor should return @code{sym->st_value} if it does
+not wish to modify the application's behavior.
+
+@end deftypefun
+
+@deftypefun uintptr_t la_pltenter (@dots{})
+This ``callback'' represents one of many architecture-defined
+callbacks listed in @file{link.h}, refer to that for specifics.  The
+parameters are similar to @code{la_symbind}, with the addition of one
+or more parameters for passing register contents.  For example, the
+x86-64 prototype is:
+
+@example
+Elf64_Addr la_x86_64_gnu_pltenter (Elf64_Sym *sym,
+    unsigned int ndx, uintptr_t *refdata, uintptr_t *defdata,
+    La_x86_64_regs *regs, unsigned int *flags,
+    const char *symname, long int *framesizep);
+@end example
+
+Note that decoding the arguments is very dependent on the platform and
+compiler flags, and is outside the scope of this document.
+
+@c FIXME add architecture-specific prototypes and documentation
+
+The @code{la_pltenter} callback is called when a caller is about to
+call a function through a PLT entry which is lazily bound, if the
+caller and callee objects have been marked for auditing by
+@code{la_objopen()}.  The callback returns the address to actually
+call, or @code{sym->st_value} if it does not wish to modify the call.
+Note that the PLT remains lazily bound for the life of the program if
+this callback is defined.
+
+Calls are not traced if the PLT is bound at load time with
+@code{LD_BIND_NOW=1}, or if the code does not use the PLT at all (for
+example, when built with @code{-fno-plt}).  Linking with @code{-z now}
+does not prevent tracing, because the dynamic linker keeps lazy
+binding when an auditor defines @code{la_pltenter} or
+@code{la_pltexit}.
+
+*@var{framesizep} is initially -1, which means @code{la_pltexit} is
+not wanted.  To receive @code{la_pltexit}, set it to the number of
+bytes of the caller's stack (the arguments passed on the stack) that
+must be copied for the call.  The dynamic linker calls the function
+from its own frame, so that the function returns to the dynamic
+linker, and copies that many bytes into that frame.  If the value is
+too small, the function reads garbage for its stack arguments; 0 is
+fine for functions with no stack arguments.  If several auditors set
+it, the largest value is used.
+
+@end deftypefun
+
+@deftypefun {unsigned int} la_pltexit (@dots{})
+Architecture-specific function similar to @code{la_pltenter}.  This
+callback is called when a function, called through the PLT, returns to
+the caller.  It will only be called if @code{la_pltenter} specified a
+frame size for it.  The parameters are architecture-dependent, but all
+include an in-registers parameter, which contains the original
+registers at the time of @code{la_pltenter}, and an out-registers
+parameter, which contains the return value of the function, which the
+auditor may modify.  For example, the x86-64 function is:
+
+@example
+unsigned int la_x86_64_gnu_pltexit (Elf64_Sym *sym,
+    unsigned int ndx, uintptr_t *refdata, uintptr_t *defdata,
+    const La_x86_64_regs *inregs, La_x86_64_retval *outregs,
+    const char *symname);
+@end example
+
+@end deftypefun
+
+@node Indirect Functions
+@section Indirect Functions
+@cindex indirect function
+@cindex IFUNC
+@cindex @code{STT_GNU_IFUNC}
+@cindex resolver function (IFUNC)
+
+@dfn{Indirect functions} (often called @dfn{IFUNCs}) are a GNU
+extension to ELF that defers the selection of a function
+implementation until load time.  A symbol of type
+@code{STT_GNU_IFUNC} does not designate the implementation of a
+function.  Instead, it designates a @dfn{resolver function}.
+@Theglibc{} invokes the resolver while processing relocations that
+reference the symbol, and the address returned by the resolver becomes
+the target of those references.  The typical use of indirect functions
+is to select the variant of a function best suited to the system the
+program is running on, for example based on the available instruction
+set extensions.
+
+Indirect functions are usually defined using the @code{ifunc} function
+attribute provided by GCC and compatible compilers:
+
+@smallexample
+static int
+my_func_generic (int a)
+@{
+  /* @r{@dots{}} */
+@}
+
+static int
+my_func_vectorized (int a)
+@{
+  /* @r{@dots{}} */
+@}
+
+/* @r{The resolver returns the address of the selected
+   implementation.}  */
+static typeof (my_func_generic) *
+my_func_resolver (void)
+@{
+  if (vector_extension_available ())
+    return my_func_vectorized;
+  return my_func_generic;
+@}
+
+int my_func (int a) __attribute__ ((ifunc ("my_func_resolver")));
+@end smallexample
+
+@subsection IFUNC Resolver Calling Conventions
+
+The return value is the address of the selected implementation.
+On many architectures, the resolver receives arguments that describe
+the capabilities of the system, typically derived from the @code{AT_HWCAP}
+value in the auxiliary vector (@pxref{Auxiliary Vector}).  These arguments
+exist because of the restricted environment resolvers run in (see below):
+they allow a resolver to select an implementation without having to obtain
+the information through other means.  Where such arguments are available,
+resolvers should use them instead of querying the system through
+function calls.
+
+The architecture-specific conventions are:
+
+@table @asis
+@item AArch64
+@smallexample
+#include <sys/ifunc.h>
+
+void *resolver (uint64_t hwcap, const __ifunc_arg_t *arg);
+@end smallexample
+
+The first argument contains the @code{AT_HWCAP} value.  If the
+@code{_IFUNC_ARG_HWCAP} bit is set, the second argument is valid and
+points to a @code{__ifunc_arg_t} structure that provides access to all
+hardware capability values: the @code{_size} member contains the size of
+the structure in bytes, and the @code{_hwcap}, @code{_hwcap2},
+@code{_hwcap3}, and @code{_hwcap4} members contain the
+@code{AT_HWCAP}, @code{AT_HWCAP2}, @code{AT_HWCAP3}, and
+@code{AT_HWCAP4} values, respectively.  Resolvers must check
+@code{_size} before accessing a member, because @theglibc{} may pass
+a structure that ends before that member.  The @code{__ifunc_hwcap}
+inline function in @file{sys/ifunc.h} performs the required checks
+when obtaining a hardware capability value by index.
+
+The canonical documentation for this interface is the
+@cite{GNU C Library ifunc interface} section of the @cite{ELF for the
+Arm 64-bit Architecture (AArch64)} ABI, available at
+@uref{https://github.com/ARM-software/abi-aa/blob/main/sysvabi64/sysvabi64.rst}.
+
+@item Arm
+@smallexample
+void *resolver (unsigned long int hwcap);
+@end smallexample
+
+The argument contains the @code{AT_HWCAP} value.
+
+@item LoongArch
+@smallexample
+#include <sys/ifunc.h>
+
+void *resolver (const __ifunc_arg_t *arg);
+@end smallexample
+
+The argument points to a @code{__ifunc_arg_t} structure whose
+@code{_size} member contains the size of the structure in bytes and
+whose @code{_hwcap} member contains the @code{AT_HWCAP} value.  Resolvers
+must check @code{_size} before accessing members added by later versions
+of the structure.
+
+@item PowerPC (32-bit and 64-bit)
+@smallexample
+void *resolver (unsigned long int hwcap);
+@end smallexample
+
+The argument contains the @code{AT_HWCAP} value.  The
+@code{AT_HWCAP2} value is not passed as an argument.
+
+@item RISC-V
+@smallexample
+#include <sys/hwprobe.h>
+
+void *resolver (uint64_t hwcap, __riscv_hwprobe_t hwprobe,
+                void *reserved);
+@end smallexample
+
+The first argument contains the @code{AT_HWCAP} value.  The second
+argument is a pointer to the @code{__riscv_hwprobe} function
+(@pxref{RISC-V}), passed so that the resolver can probe for extensions
+without referencing a symbol in another object.  Versions of
+@theglibc{} before 2.40 pass a null pointer here, so resolvers must
+check the argument before calling it; the @code{__riscv_hwprobe_one}
+inline function in @file{sys/hwprobe.h} performs this check.  The
+third argument is reserved for future extension.
+
+@item s390 (64-bit)
+@smallexample
+void *resolver (unsigned long int hwcap);
+@end smallexample
+
+The argument contains the @code{AT_HWCAP} value.
+
+@item SPARC (32-bit and 64-bit)
+@smallexample
+void *resolver (int hwcap);
+@end smallexample
+
+The argument contains the @code{AT_HWCAP} value.
+
+@item x86 (i386 and x86-64)
+@smallexample
+void *resolver (void);
+@end smallexample
+
+No arguments are passed: on x86 the @code{CPUID} instruction can be
+executed directly from the resolver instead.  Resolvers can use the
+@code{__cpuid} and @code{__cpuid_count} macros from the GCC
+@file{cpuid.h} header.
+
+Alternatively, the @code{CPU_FEATURE_PRESENT} and
+@code{CPU_FEATURE_ACTIVE} macros from @file{sys/platform/x86.h}
+(@pxref{X86}) can be used; the data they consult is initialized by
+@theglibc{} before any resolver runs.
+@end table
+
+@subsection When IFUNC Resolvers Run
+
+Resolver functions run early, before the process or the newly loaded
+objects are fully initialized.  The exact point at which a resolver
+runs depends on how the indirect function is referenced and how the
+program is linked:
+
+@itemize @bullet
+@item
+In dynamically linked programs, resolvers for non-lazy references run
+during relocation processing at program startup, before ELF
+constructors and before @code{main}.  Non-lazy references include data
+relocations against the function address (for example, initialized
+function pointer variables), and all references if lazy binding is
+disabled (for example, with the @option{-z now} link-time option or
+the @env{LD_BIND_NOW} environment variable).
+
+@item
+With lazy binding, the resolver for a function call through the PLT
+may not run until the function is called for the first time.  Programs
+should not depend on whether a resolver runs at load time or at the
+time of the first call.
+
+@item
+For objects loaded with @code{dlopen}, resolvers run during the
+relocation of the newly loaded objects, before their ELF constructors
+run.
+
+@item
+In statically linked programs (including static PIE), resolvers are
+invoked by the startup code in @theglibc{}, before ELF constructors
+and before @code{main}.
+@end itemize
+
+A resolver can be invoked more than once: in general, it runs once for
+every relocation that references the indirect function symbol, and
+distinct objects referencing the same symbol cause separate resolver
+invocations.  Under lazy binding, resolver invocations can also happen
+concurrently on multiple threads.  Resolvers must therefore be
+idempotent: they should return the same implementation on every
+invocation and avoid side effects.
+
+@subsection Supported Functionality in IFUNC Resolvers
+
+Because resolvers run during relocation processing, only a restricted
+execution environment is available to them.  @Theglibc{} provides the
+guarantees listed below, each annotated with the version of @theglibc{}
+from which it applies.  Versions before 2.44 provided none of them:
+resolvers could run before thread-local storage, the TCB, and the stack
+protector were initialized, and before the relocations of other objects
+had been processed.  A resolver that must remain compatible with those
+versions should not rely on any of these guarantees, and should restrict
+itself to the architecture-provided resolver arguments and to data
+defined in the same translation unit.
+
+@itemize @bullet
+@item
+The thread control block (TCB) of the initial thread is set up before
+any resolver runs.  This applies to dynamically linked programs and to
+statically linked programs (including static PIE).  Consequently,
+resolvers may be compiled with stack protector instrumentation
+(@option{-fstack-protector} and its variants): the stack canary is
+initialized before the first resolver runs.  (Since @theglibc{} 2.44.)
+
+@item
+Tunables (@pxref{Tunables}) and the architecture-specific CPU feature
+detection used by @theglibc{} are processed before any resolver runs.
+A resolver that selects an implementation based on @theglibc{}'s CPU
+feature data therefore observes values that already reflect any tunable
+that masks hardware capabilities, such as @code{glibc.cpu.hwcaps}
+(@pxref{Hardware Capability Tunables}).  (Since @theglibc{} 2.44.)
+
+@item
+A resolver may read from and write to thread-local variables
+(@code{__thread}, @code{_Thread_local}) defined by the same object
+that defines the resolver, using any TLS access model.  The initial
+values of such variables are visible to the resolver, and stores
+performed by the resolver persist after it returns.  This applies to
+objects loaded at process startup, to objects loaded with
+@code{dlopen}, and to statically linked programs.  (Since @theglibc{}
+2.44.)
+
+@item
+At program startup, the regular (non-IFUNC) relocations of all
+initially loaded objects are processed before any resolver runs.  A
+resolver may therefore reference data and call functions defined in
+other initially loaded objects.  (Since @theglibc{} 2.44.)
+
+@item
+During @code{dlopen}, newly loaded objects are relocated after their
+dependencies.  A resolver in a newly loaded object may reference data
+and call functions defined by the object itself, by its dependencies
+(direct and indirect), and by objects that were already loaded before
+the @code{dlopen} call.  (Since @theglibc{} 2.44.)
+@end itemize
+
+@Theglibc{} itself defines indirect functions and the guarantees above
+apply to these internal resolvers as well.
+
+Everything not listed above should be considered unsupported.  In
+particular, the following restrictions apply:
+
+@itemize @bullet
+@item
+ELF constructors of the objects being loaded have not run when their
+resolvers are invoked.  Resolvers must not depend on any initialization
+performed by constructors, such as the construction of C++ global objects,
+even in other objects whose relocations have already been processed.
+
+@item
+Accessing thread-local variables defined by other objects is not
+supported.
+
+@item
+Functions that depend on a fully initialized @theglibc{}, or that may
+call back into the dynamic linker, are not supported in resolvers.
+This includes (but is not limited to) @code{malloc}, @code{dlopen},
+@code{dlsym}, and creating threads.
+
+@item
+Because a resolved address is bound permanently, resolvers must not
+base their decision on state that can change during the lifetime of
+the process (@pxref{Single-Threaded, , Detecting Single-Threaded
+Execution}, for an example involving
+@code{__libc_single_threaded}).
+@end itemize
+
+For recommendations on the use of indirect functions in hardened or
+security-sensitive applications, @pxref{Dynamic Linker Hardening}.
+
 @node Dynamic Linker Hardening
 @section Avoiding Unexpected Issues With Dynamic Linking
 
@@ -787,6 +1484,14 @@ allocation, is not async-signal-safe, and introduces considerable
 complexity.
 
 @item
+Do not use text relocations.  Text relocations are often created by
+accident if position-dependent code is linked into position-independent
+executables or shared objects.  Text relocations require creating
+read-write-execute segments at run time, which may not be possible given
+system security hardening policy.  Text relocations are typically more
+complex to process than the widely used data-only relocation types.
+
+@item
 Make dependencies on shared objects explicit.  Do not assume that
 certain libraries (such as @code{libc.so.6}) are always loaded.
 Specifically, if a main program or shared object references a symbol,
@@ -810,9 +1515,12 @@ Underlinking (see above) can hide the presence of cycles.
 
 @item
 Limit the creation of indirect function (IFUNC) resolvers.  These
-resolvers run during relocation processing, when @theglibc{} is not in
-a fully consistent state.  If you write your own IFUNC resolvers, do
-not depend on external data or function references in those resolvers.
+resolvers run during relocation processing, before the process or the
+newly loaded objects are fully initialized
+(@pxref{Indirect Functions}).  If you write your own IFUNC resolvers,
+keep them self-contained: do not depend on external data or function
+references in those resolvers, even where current versions of
+@theglibc{} support such references.
 
 @item
 Do not use the audit functionality (@code{LD_AUDIT}, @code{DT_AUDIT},
@@ -875,12 +1583,13 @@ Several considerations apply to ELF constructors and destructors.
 @itemize @bullet
 @item
 The dynamic linker does not take constructor and destructor priorities
-into account when determining their execution order.  Priorities are
-only used by the link editor for ordering execution within a
-completely linked object.  If a dynamic shared object needs to be
-initialized before another object, this can be expressed with a
-@code{DT_NEEDED} dependency on the object that needs to be initialized
-earlier.
+into account when determining their execution order.  Priorities can be
+set using the GCC attributes @code{constructor}, @code{destructor}, and
+@code{init_priority}.  They are only used by the link editor for
+ordering execution within a completely linked object.  If a dynamic
+shared object needs to be initialized before another object, this can be
+expressed with a @code{DT_NEEDED} dependency on the object that needs to
+be initialized earlier.
 
 @item
 The recommendations to avoid cyclic dependencies and symbol
@@ -1110,7 +1819,8 @@ Use @option{-Wl,--error-rwx-segments} and @option{-Wl,--error-execstack} to
 instruct the link editor to fail the link if the resulting final object
 would have read-write-execute segments or an executable stack.  Such
 issues usually indicate that the input files are not marked up
-correctly.
+correctly.  Use @option{-Wl,-z,text}, so that the link editor produces
+errors instead of generating binaries with text relocations.
 
 @item
 Ensure that for each @code{LOAD} segment in the ELF program header, file
@@ -1213,12 +1923,15 @@ should not contain @code{RPATH} or @code{RUNPATH} entries.
 
 @item
 Likewise, the dynamic segment should not show any @code{AUDIT},
-@code{DEPAUDIT}, @code{AUXILIARY}, @code{FILTER}, or
+@code{DEPAUDIT}, @code{AUXILIARY}, @code{FILTER}, @code{TEXTREL}, or
 @code{PREINIT_ARRAY} tags.
 
 @item
 If the dynamic segment contains a (deprecated) @code{HASH} tag, it
 must also contain a @code{GNU_HASH} tag.
+
+@item
+The @code{TEXTREL} flag (under the @code{FLAGS} tag) should not be used.
 
 @item
 The @code{INITFIRST} flag (under @code{FLAGS_1}) should not be used.

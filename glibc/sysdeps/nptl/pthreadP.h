@@ -18,8 +18,6 @@
 #ifndef _PTHREADP_H
 #define _PTHREADP_H	1
 
-#define __PTHREAD_NPTL
-
 #include <pthread.h>
 #include <setjmp.h>
 #include <stdbool.h>
@@ -212,6 +210,17 @@ extern int __pthread_tpp_change_priority (int prev_prio, int new_prio);
 libc_hidden_proto (__pthread_tpp_change_priority)
 extern int __pthread_current_priority (void);
 libc_hidden_proto (__pthread_current_priority)
+
+/* If OLDPRIO is not -1, undo its TPP priority change.  Return ERR.  */
+int __pthread_mutex_priority_error (int err, int oldprio) attribute_hidden;
+
+static __always_inline int
+__pthread_mutex_robust_error (int err)
+{
+  THREAD_SETMEM (THREAD_SELF, robust_head.list_op_pending, NULL);
+  return err;
+}
+
 
 /* This will not catch all invalid descriptors but is better than
    nothing.  And if the test triggers the thread descriptor is

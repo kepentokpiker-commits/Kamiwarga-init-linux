@@ -29,7 +29,7 @@ title      "Estonian locale for Estonia"
 source     "Estonian Informatics Fund"
 address    "To-nisma:gi 8, Tallinn, EE0100 Estonia"
 contact    ""
-email      "bug-glibc-locales@gnu.org"
+email      "libc-alpha@sourceware.org"
 tel        ""
 fax        ""
 language   "Estonian"
@@ -184,6 +184,7 @@ am_pm   "";""
 t_fmt_ampm    ""
 week    7;19971130;4
 first_weekday 2
+first_workday 2
 END LC_TIME
 
 LC_MESSAGES

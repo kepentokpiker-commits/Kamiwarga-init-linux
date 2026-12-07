@@ -146,6 +146,7 @@ __elf_preferred_address(struct link_map *loader, size_t maplength,
 
 /* A reloc type used for ld.so cmdline arg lookups to reject PLT entries.  */
 #define ELF_MACHINE_JMP_SLOT	R_PPC_JMP_SLOT
+#define ELF_MACHINE_IRELATIVE	R_PPC_IRELATIVE
 
 /* We define an initialization function to initialize HWCAP/HWCAP2 and
    platform data so it can be copied into the TCB later.  This is called
@@ -276,12 +277,6 @@ extern void __process_machine_rela (struct link_map *map,
 				    int rinfo, bool skip_ifunc)
   attribute_hidden;
 
-/* Call _dl_signal_error when a resolved value overflows a relocated area.  */
-extern void _dl_reloc_overflow (struct link_map *map,
-				const char *name,
-				Elf32_Addr *const reloc_addr,
-				const Elf32_Sym *refsym) attribute_hidden;
-
 /* Perform the relocation specified by RELOC and SYM (which is fully resolved).
    LOADADDR is the load address of the object; INFO is an array indexed
    by DT_* of the .dynamic section info.  */
@@ -361,7 +356,7 @@ elf_machine_rela (struct link_map *map, struct r_scope_elem *scope[],
 	  else if (sym_map != NULL)
 	    {
 #ifndef SHARED
-	      CHECK_STATIC_TLS (map, sym_map);
+	      CHECK_STATIC_TLS (map, sym_map, sym);
 #else
 	      if (TRY_STATIC_TLS (map, sym_map))
 #endif
@@ -414,7 +409,7 @@ elf_machine_rela (struct link_map *map, struct r_scope_elem *scope[],
       if (!NOT_BOOTSTRAP || sym_map != NULL)
 	{
 	  if (NOT_BOOTSTRAP)
-	    CHECK_STATIC_TLS (map, sym_map);
+	    CHECK_STATIC_TLS (map, sym_map, sym);
 	  *reloc_addr = TLS_TPREL_VALUE (sym_map, sym, reloc);
 	}
       break;

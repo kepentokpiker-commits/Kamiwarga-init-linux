@@ -42,6 +42,15 @@ static const ai_response_header notfound =
   .error = 0
 };
 
+static const ai_response_header tryagain =
+{
+  .version = NSCD_VERSION,
+  .found = 0,
+  .naddrs = 0,
+  .addrslen = 0,
+  .canonlen = 0,
+  .error = TRY_AGAIN
+};
 
 static time_t
 addhstaiX (struct database_dyn *db, int fd, request_header *req,
@@ -93,7 +102,9 @@ addhstaiX (struct database_dyn *db, int fd, request_header *req,
   int32_t ttl = INT32_MAX;
   ssize_t total = 0;
   char *key_copy = NULL;
-  bool alloca_used = false;
+  /* If not NULL, dataset is a temporary dataset not inserted into the
+     database, and needs to be free'd.  */
+  void *dataset_alloc = NULL;
   time_t timeout = MAX_TIMEOUT_VALUE;
 
   while (!no_more)
@@ -164,10 +175,12 @@ addhstaiX (struct database_dyn *db, int fd, request_header *req,
 	      /* We cannot permanently add the result in the moment.  But
 		 we can provide the result as is.  Store the data in some
 		 temporary memory.  */
-	      dataset = (struct dataset *) alloca (total + req->key_len);
+	      dataset = (struct dataset *) malloc (total + req->key_len);
+	      if (dataset == NULL)
+		goto out;
 
 	      /* We cannot add this record to the permanent database.  */
-	      alloca_used = true;
+	      dataset_alloc = dataset;
 	    }
 
 	  /* Fill in the address and address families.  */
@@ -336,10 +349,12 @@ addhstaiX (struct database_dyn *db, int fd, request_header *req,
 	      /* We cannot permanently add the result in the moment.  But
 		 we can provide the result as is.  Store the data in some
 		 temporary memory.  */
-	      dataset = (struct dataset *) alloca (total + req->key_len);
+	      dataset = (struct dataset *) malloc (total + req->key_len);
+	      if (dataset == NULL)
+		goto out;
 
 	      /* We cannot add this record to the permanent database.  */
-	      alloca_used = true;
+	      dataset_alloc = dataset;
 	    }
 
 	  /* Fill in the address and address families.  */
@@ -391,8 +406,7 @@ addhstaiX (struct database_dyn *db, int fd, request_header *req,
 						   resp)) == 0)
 	    {
 	      /* The data has not changed.  We will just bump the
-		 timeout value.  Note that the new record has been
-		 allocated on the stack and need not be freed.  */
+		 timeout value.  */
 	      dh->timeout = dataset->head.timeout;
 	      dh->ttl = dataset->head.ttl;
 	      ++dh->nreloads;
@@ -410,7 +424,9 @@ addhstaiX (struct database_dyn *db, int fd, request_header *req,
 		  key_copy = (char *) newp + (key_copy - (char *) dataset);
 
 		  dataset = memcpy (newp, dataset, total + req->key_len);
-		  alloca_used = false;
+
+		  free (dataset_alloc);
+		  dataset_alloc = NULL;
 		}
 
 	      /* Mark the old record as obsolete.  */
@@ -440,7 +456,7 @@ next_nip:
     }
 
   /* No result found.  Create a negative result record.  */
-  if (he != NULL && rc4 == EAGAIN)
+  if (he != NULL && herrno == TRY_AGAIN)
     {
       /* If we have an old record available but cannot find one now
 	 because the service is not available we keep the old record
@@ -454,16 +470,21 @@ next_nip:
     }
   else
     {
-      /* We have no data.  This means we send the standard reply for
-	 this case.  */
+      /* We have no data.  This means we send the standard reply
+	 for this case.  Possibly this is only temporary due to
+	 networking errors or memory allocation failures.  */
       total = sizeof (notfound);
+      assert (sizeof (notfound) == sizeof (tryagain));
+
+      const ai_response_header *resp = (herrno == TRY_AGAIN
+					? &tryagain : &notfound);
 
       if (fd != -1)
-	TEMP_FAILURE_RETRY (send (fd, &notfound, total, MSG_NOSIGNAL));
+	TEMP_FAILURE_RETRY (send (fd, resp, total, MSG_NOSIGNAL));
 
       /* If we have a transient error or cannot permanently store the
 	 result, so be it.  */
-      if (rc4 == EAGAIN || __builtin_expect (db->negtimeout == 0, 0))
+      if (herrno == TRY_AGAIN || __builtin_expect (db->negtimeout == 0, 0))
 	{
 	  /* Mark the old entry as obsolete.  */
 	  if (dh != NULL)
@@ -478,7 +499,7 @@ next_nip:
 				       total, db->negtimeout);
 
 	  /* This is the reply.  */
-	  memcpy (&dataset->resp, &notfound, total);
+	  memcpy (&dataset->resp, resp, total);
 
 	  /* Copy the key data.  */
 	  key_copy = memcpy (dataset->strdata, key, req->key_len);
@@ -488,7 +509,7 @@ next_nip:
  out:
   __resolv_context_put (ctx);
 
-  if (dataset != NULL && !alloca_used)
+  if (dataset != NULL && dataset_alloc == NULL)
     {
       /* If necessary, we also propagate the data to disk.  */
       if (db->persistent)
@@ -513,6 +534,8 @@ next_nip:
   scratch_buffer_free (&tmpbuf6);
   scratch_buffer_free (&tmpbuf4);
   scratch_buffer_free (&canonbuf);
+
+  free (dataset_alloc);
 
   return timeout;
 }

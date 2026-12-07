@@ -17,7 +17,7 @@ title      "Lower Sorbian locale for Germany"
 source     "Information from Michael Wolf"
 address    ""
 contact    ""
-email      "bug-glibc-locales@gnu.org"
+email      "libc-alpha@sourceware.org"
 tel        ""
 fax        ""
 language   "Lower Sorbian"
@@ -214,6 +214,7 @@ t_fmt_ampm ""
 
 week    7;19971130;4
 first_weekday 2
+first_workday 2
 END LC_TIME
 
 LC_PAPER

@@ -27,7 +27,7 @@ title      "German locale for Switzerland"
 source     "RAP"
 address    "Sankt Jørgens Alle 8, DK-1615 København V, Danmark"
 contact    ""
-email      "bug-glibc-locales@gnu.org"
+email      "libc-alpha@sourceware.org"
 tel        ""
 fax        ""
 language   "Swiss High German"
@@ -125,6 +125,7 @@ t_fmt_ampm ""
 
 week    7;19971130;4
 first_weekday 2
+first_workday 2
 END LC_TIME
 
 LC_PAPER

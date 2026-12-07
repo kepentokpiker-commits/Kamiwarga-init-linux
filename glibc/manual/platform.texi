@@ -136,6 +136,9 @@ ordering on only the current thread is necessary.  All other flag bits are
 reserved.
 @end deftypefun
 
+The RISC-V port of @theglibc{} does not support applications that disable the vector
+extension by calling @code{prctl(PR_RISCV_V_SET_CONTROL, ...)}.
+
 @node X86
 @appendixsec X86-specific Facilities
 
@@ -146,6 +149,11 @@ operating system are declared in @file{sys/platform/x86.h}.
 @safety{@prelim{}@mtsafe{}@assafe{}@acsafe{}}
 Return a pointer to x86 CPU feature structure used by query macros for x86
 CPU feature @var{leaf}.
+@end deftypefun
+
+@deftypefun {unsigned int} x86_get_avx10_version (void)
+@safety{@prelim{}@mtsafe{}@assafe{}@acsafe{}}
+Return AVX10 version.  Return 0 if AVX10 isn't available.
 @end deftypefun
 
 @deftypefn Macro int CPU_FEATURE_PRESENT (@var{name})
@@ -213,6 +221,11 @@ The supported processor features are:
 @code{APX_F} -- The APX instruction extensions.
 
 @item
+@code{APX_NCI_NDD_NF} -- The instruction extensions with APX new
+conditional instructions (NCI), explicit new data destination (NDD)
+controls, and explicit flags suppression (NF).
+
+@item
 @code{ARCH_CAPABILITIES} -- IA32_ARCH_CAPABILITIES MSR.
 
 @item
@@ -226,13 +239,11 @@ Leaf (EAX = 23H).
 @code{AVX10} -- The AVX10 instruction extensions.
 
 @item
-@code{AVX10_XMM} -- Whether AVX10 includes xmm registers.
+@code{AVX10_V1_AUX} -- AVX10.2 convert instruction extensions.
 
 @item
-@code{AVX10_YMM} -- Whether AVX10 includes ymm registers.
-
-@item
-@code{AVX10_ZMM} -- Whether AVX10 includes zmm registers.
+@code{AVX10_V2_AUX} -- AVX10.2 integer and FP16 VNNI, Media instruction
+extensions.
 
 @item
 @code{AVX2} -- The AVX2 instruction extensions.
@@ -723,7 +734,10 @@ using a TSC deadline value.
 @code{X2APIC} -- x2APIC.
 
 @item
-@code{XFD} -- Extended Feature Disable (XFD).
+@code{XFD} -- Extended Feature Disable (XFD).  Note that availability of
+this feature needs to be probed via @code{arch_prctl} and its
+@code{ARCH_REQ_XCOMP_SUPP} operation, as described in
+@url{https://docs.kernel.org/arch/x86/xstate.html}.
 
 @item
 @code{XGETBV_ECX_1} -- XGETBV with ECX = 1.

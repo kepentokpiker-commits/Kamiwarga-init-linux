@@ -142,7 +142,7 @@ ld-test-names := test1 test2 test3 test4 test5 test6 test7
 ld-test-srcs := $(addprefix tests/,$(addsuffix .cm,$(ld-test-names)) \
 				   $(addsuffix .def,$(ld-test-names)) \
 				   $(addsuffix .ds,test5 test6) \
-				   test6.c trans.def)
+				   test6.c test8.def trans.def)
 
 fmon-tests = \
   n01y12 \
@@ -174,6 +174,7 @@ generated-dirs += \
   $(addprefix tstfmon_,$(fmon-tests)) \
   $(ld-test-names) \
   de_DE.437 \
+  test8 \
   tt_TT \
   # generated-dirs
 
@@ -287,7 +288,7 @@ install-others := $(addprefix $(inst_i18ndir)/, \
 			      $(locales))
 endif
 
-tests: $(objdir)/iconvdata/gconv-modules
+tests: $(gen-gconv-modules)
 
 tests-static += \
   tst-langinfo-newlocale-static \
@@ -339,6 +340,7 @@ LOCALES := \
   eo.UTF-8 \
   es_ES.UTF-8 \
   et_EE.UTF-8 \
+  eu_ES.UTF-8 \
   fa_IR.UTF-8 \
   fi_FI.UTF-8 \
   fil_PH.UTF-8 \
@@ -347,6 +349,7 @@ LOCALES := \
   fr_FR.UTF-8 \
   fur_IT.UTF-8 \
   gez_ER.UTF-8@abegede \
+  gl_ES.UTF-8 \
   ha_NG.UTF-8 \
   hr_HR.ISO-8859-2 \
   hr_HR.UTF-8 \
@@ -412,6 +415,7 @@ LOCALES := \
   # LOCALES
 
 include ../gen-locales.mk
+include ../gen-gconv-modules.mk
 
 $(objpfx)tst-iconv-emojis-trans.out: $(gen-locales)
 
@@ -587,6 +591,3 @@ $(objpfx)mtrace-tst-leaks.out: $(objpfx)tst-leaks.out
 
 bug-setlocale1-ENV-only = LOCPATH=$(objpfx) LC_CTYPE=de_DE.UTF-8
 bug-setlocale1-static-ENV-only = $(bug-setlocale1-ENV-only)
-
-$(objdir)/iconvdata/gconv-modules:
-	$(MAKE) -C ../iconvdata subdir=iconvdata $@

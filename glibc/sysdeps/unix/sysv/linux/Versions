@@ -343,6 +343,22 @@ libc {
     mseal;
     openat2;
   }
+  GLIBC_2.45 {
+    cachestat;
+    fchroot;
+    file_getattr;
+    file_setattr;
+    getxattrat;
+    ioprio_get;
+    ioprio_set;
+    listns;
+    listxattrat;
+    memfd_secret;
+    open_tree_attr;
+    quotactl_fd;
+    removexattrat;
+    setxattrat;
+  }
   GLIBC_PRIVATE {
     # functions used in other libraries
     __syscall_rt_sigqueueinfo;

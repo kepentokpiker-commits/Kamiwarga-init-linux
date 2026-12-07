@@ -240,6 +240,15 @@ conflicting values. For example, @code{openat2} rejects a mode that
 exceeds 07777, whereas @code{openat} silently ignores
 excess high-order bits.
 
+In addition, the following flags can only be used with @code{openat2}.
+
+@table @code
+@item OPENAT2_REGULAR
+Only open the file if it is a regular file, and fail with @code{EFTYPE}
+otherwise.  This flag cannot be combined with @code{O_DIRECTORY} or
+@code{O_PATH}.
+@end table
+
 @item mode
 This field specifies the mode for the new file, similar to @code{mode}
 argument of @code{openat}. It should be in the range 0..07777.
@@ -299,6 +308,10 @@ fail for any of the reasons @code{openat} fails, plus the following reasons:
 @item E2BIG
 @var{size} is too large for any future extension, @code{*@var{how}} contains
 non-zero members that are future extensions not supported by this kernel
+
+@item EFTYPE
+@code{@var{how}->flags} contains @code{OPENAT2_REGULAR} and the file is
+not a regular file.
 
 @item EINVAL
 An unknown flag or invalid value was used on @code{*@var{how}}; or
@@ -1503,7 +1516,7 @@ This flag allows an offset to be honored, even if the file was opened with
 
 @item RWF_ATOMIC
 Indicate that the write is to be issued with torn-write prevention.  The
-input buffer should follow some contraints: the total length should be
+input buffer should follow some constraints: the total length should be
 power-of-2 in size and also sizes between @code{atomic_write_unit_min}
 and @code{atomic_write_unit_max}, the @code{struct iovec} count should be
 up to @code{atomic_write_segments_max}, and the offset should be
@@ -1886,9 +1899,9 @@ length by available RAM, but with very few mapped pages.  Note that
 writes to such a mapping may cause a @code{SIGSEGV} if the system is
 unable to map a page due to lack of resources.
 
-On Linux, this flag's behavior may be overwridden by
-@file{/proc/sys/vm/overcommit_memory} as documented in the proc(5) man
-page.
+On Linux, this flag's behavior may be overridden by
+@file{/proc/sys/vm/overcommit_memory} as documented in the
+proc_sys_vm(5) man page.
 
 @item MAP_STACK
 Ensures that the resulting mapping is suitable for use as a program
@@ -1967,7 +1980,7 @@ The file is on a filesystem that doesn't support mapping.
 @code{PROT_EXEC} was requested but the file is on a filesystem that
 was mounted with execution denied, a file seal prevented the mapping,
 or the caller set MAP_HUDETLB but does not have the required
-priviledges.
+privileges.
 
 @item EOVERFLOW
 
@@ -2338,6 +2351,54 @@ too long.
 
 @item EFAULT
 The @var{name} argument does not point to a string.
+
+@item EMFILE
+The operation would exceed the file descriptor limit for this process.
+
+@item ENFILE
+The operation would exceed the system-wide file descriptor limit.
+
+@item ENOMEM
+There is not enough memory for the operation.
+@end table
+@end deftypefun
+
+@deftypefun int memfd_secret (unsigned int @var{flags})
+@standards{Linux, sys/mman.h}
+@safety{@prelim{}@mtsafe{}@assafe{}@acsafe{@acsfd{}}}
+The @code{memfd_secret} function returns a file descriptor for secret
+memory, which can only be accessed through memory mappings of that
+descriptor.  The kernel removes the pages backing it from its own page
+tables, so only the processes which map the descriptor can access the
+memory, and other processes and the kernel itself cannot.
+
+The descriptor initially refers to a zero-length file.  The file size
+needs to be set with the @code{ftruncate} function before the memory can
+be accessed, and it cannot be changed afterwards.  @xref{File Size}.
+The mappings must be created with
+@code{MAP_SHARED}, and they are not included in core dumps.  The
+descriptor does not support the @code{read} and @code{write} functions.
+
+The secret memory counts towards the @code{RLIMIT_MEMLOCK} resource
+limit (@pxref{Limits on Resources}), and while it is in use the system
+cannot hibernate.
+
+The @var{flags} argument is either zero or @code{O_CLOEXEC}, which
+creates the descriptor with the close-on-exec flag set.
+
+@code{memfd_secret} returns a file descriptor on success, and @math{-1}
+on failure.
+
+The following @code{errno} error conditions are defined for this
+function:
+
+@table @code
+@item EINVAL
+The @var{flags} argument contains a flag other than @code{O_CLOEXEC}.
+
+@item ENOSYS
+Secret memory is not supported: the architecture does not provide it,
+or it was disabled when the system was booted.
 
 @item EMFILE
 The operation would exceed the file descriptor limit for this process.
@@ -2863,7 +2924,6 @@ aiocb64}, since the LFS transparently replaces the old interface.
 @c     _dl_deallocate_tls dup
 @c     munmap ok
 @c    THREAD_COPY_STACK_GUARD ok
-@c    THREAD_COPY_POINTER_GUARD ok
 @c    atomic_exchange_acquire ok
 @c    lll_futex_wake ok
 @c    deallocate_stack @asulock @ascuheap @aculock @acsmem
@@ -4101,6 +4161,19 @@ this error condition.
 If set, the open operation fails if the final component of the file name
 refers to a symbolic link.  The @code{errno} variable is set to
 @code{ELOOP} for this error condition.
+@end deftypevr
+
+@deftypevr Macro int O_EMPTYPATH
+@standards{Linux, fcntl.h}
+If set, @code{openat} and @code{openat2} accept an empty file name
+@code{""}, and open the file referred to by the descriptor argument
+itself.  This can be used to obtain a regular descriptor for a file
+from a descriptor opened with @code{O_PATH}, with the access mode given
+in the flags.  @xref{Descriptor-Relative Access}.
+
+Kernels older than Linux 7.2 do not support this flag, so @code{openat}
+ignores it and fails with @code{ENOENT} for an empty file name, and
+@code{openat2} fails with @code{EINVAL}.
 @end deftypevr
 
 @deftypevr Macro int O_TMPFILE

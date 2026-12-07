@@ -71,6 +71,7 @@
 #define __NR_fchown 95
 #define __NR_fchown32 207
 #define __NR_fchownat 291
+#define __NR_fchroot 472
 #define __NR_fcntl 55
 #define __NR_fcntl64 239
 #define __NR_fdatasync 148
@@ -175,6 +176,7 @@
 #define __NR_linkat 296
 #define __NR_listen 360
 #define __NR_listmount 458
+#define __NR_listns 470
 #define __NR_listxattr 229
 #define __NR_listxattrat 465
 #define __NR_llistxattr 230
@@ -294,6 +296,7 @@
 #define __NR_restart_syscall 0
 #define __NR_rmdir 40
 #define __NR_rseq 384
+#define __NR_rseq_slice_yield 471
 #define __NR_rt_sigaction 174
 #define __NR_rt_sigpending 176
 #define __NR_rt_sigprocmask 175

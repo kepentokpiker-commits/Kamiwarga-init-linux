@@ -16,7 +16,7 @@ title      "Khmer locale for Cambodia"
 source     ""
 address    ""
 contact    "Jens Herden at: jens@khmeros.info"
-email      "bug-glibc-locales@gnu.org"
+email      "libc-alpha@sourceware.org"
 tel        ""
 fax        ""
 language   "Khmer"
@@ -976,6 +976,7 @@ am_pm    "ព្រឹក";"ល្ងាច"
 
 week 7;19971130;1
 first_weekday 1
+first_workday 2
 END LC_TIME
 
 LC_MESSAGES

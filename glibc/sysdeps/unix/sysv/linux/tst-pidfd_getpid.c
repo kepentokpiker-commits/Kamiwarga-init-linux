@@ -71,7 +71,7 @@ do_test (void)
 	  {
 	    /* This happens if we're trying to create a nested container,
 	       like if the build is running under podman, and we lack
-	       priviledges.  */
+	       privileges.  */
 	    if (errno  == EPERM)
 	      _exit (EXIT_UNSUPPORTED);
 	    else
@@ -100,7 +100,9 @@ do_test (void)
 	  }
 
 	TEST_COMPARE (pidfd_getpid (child1_pidfd), -1);
-	TEST_COMPARE (errno, EREMOTE);
+	/* The kernel PIDFD_GET_INFO used to return ESRCH in this case.  */
+	if (errno != EREMOTE)
+		TEST_COMPARE (errno, ESRCH);
 
 	_exit (EXIT_SUCCESS);
       }

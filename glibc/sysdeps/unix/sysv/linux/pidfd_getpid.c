@@ -23,12 +23,17 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sysdep.h>
+#include <sys/ioctl.h>
+#include <sys/pidfd.h>
 #include <unistd.h>
 
+#if !__ASSUME_PIDFD_GET_INFO
 #define FDINFO_TO_FILENAME_PREFIX "/proc/self/fdinfo/"
 
 #define FDINFO_FILENAME_LEN \
   (sizeof (FDINFO_TO_FILENAME_PREFIX) + INT_STRLEN_BOUND (int))
+
+#define FDINFO_MAX_LINE_LEN 256
 
 struct parse_fdinfo_t
 {
@@ -38,12 +43,12 @@ struct parse_fdinfo_t
 
 /* Parse the PID field in the fdinfo entry, if existent.  Avoid strtol or
    similar to not be locale dependent.  */
-static int
+static bool
 parse_fdinfo (const char *l, void *arg)
 {
   enum { fieldlen = sizeof ("Pid:") - 1 };
   if (strncmp (l, "Pid:", fieldlen) != 0)
-    return 0;
+    return false;
 
   l += fieldlen;
 
@@ -59,47 +64,41 @@ parse_fdinfo (const char *l, void *arg)
       l++;
       break;
     case '+':
-      return -1;
+      return true;
     }
 
   if (*l == '\0')
-    return 0;
+    return false;
 
   int n = 0;
   while (*l != '\0')
     {
       /* Check if '*l' is a digit.  */
       if ('0' > *l || *l > '9')
-        return -1;
+        return true;
 
       /* Ignore invalid large values.  */
       if (INT_MULTIPLY_WRAPV (10, n, &n)
           || INT_ADD_WRAPV (n, *l - '0', &n))
-        return -1;
+        return true;
 
       l++;
     }
 
   /* -1 indicates that the process is terminated.  */
   if (neg && n != 1)
-    return -1;
+    return true;
 
   struct parse_fdinfo_t *fdinfo = arg;
   fdinfo->pid = neg ? -n : n;
   fdinfo->found = true;
 
-  return 1;
+  return true;
 }
 
-pid_t
-pidfd_getpid (int fd)
+static pid_t
+getpid_fdinfo (int fd)
 {
-  if (__glibc_unlikely (fd < 0))
-    {
-      __set_errno (EBADF);
-      return -1;
-    }
-
   char fdinfoname[FDINFO_FILENAME_LEN];
 
   char *p = mempcpy (fdinfoname, FDINFO_TO_FILENAME_PREFIX,
@@ -107,7 +106,10 @@ pidfd_getpid (int fd)
   *_fitoa_word (fd, p, 10, 0) = '\0';
 
   struct parse_fdinfo_t fdinfo = { .found = false, .pid = -1 };
-  if (!__libc_procutils_read_file (fdinfoname, parse_fdinfo, &fdinfo))
+  char buffer[FDINFO_MAX_LINE_LEN];
+  if (__libc_procutils_read_file (fdinfoname, buffer, sizeof buffer,
+				  parse_fdinfo, &fdinfo)
+      == procutils_read_error)
     /* The fdinfo contains an invalid 'Pid:' value.  */
     return INLINE_SYSCALL_ERROR_RETURN_VALUE (EBADF);
 
@@ -125,4 +127,35 @@ pidfd_getpid (int fd)
     return INLINE_SYSCALL_ERROR_RETURN_VALUE (ESRCH);
 
   return fdinfo.pid;
+}
+#endif
+
+pid_t
+pidfd_getpid (int fd)
+{
+  struct pidfd_info info = { .mask = PIDFD_INFO_PID };
+
+  if (__glibc_unlikely (fd < 0))
+    {
+      __set_errno (EBADF);
+      return -1;
+    }
+
+  /* New in kernel 6.13 */
+  if (__ioctl (fd, PIDFD_GET_INFO, &info) < 0)
+    {
+#if __ASSUME_PIDFD_GET_INFO
+      /* The procfs implementation returns EBADF when called with a non-pidfd
+         fd, change the errno to keep it consistent across implementations.  */
+      if (errno == ENOTTY)
+        return INLINE_SYSCALL_ERROR_RETURN_VALUE (EBADF);
+#else
+      if (errno == ENOTTY || errno == EINVAL)
+        return getpid_fdinfo (fd);
+#endif
+
+      return INLINE_SYSCALL_ERROR_RETURN_VALUE (errno);
+    }
+
+  return info.pid;
 }

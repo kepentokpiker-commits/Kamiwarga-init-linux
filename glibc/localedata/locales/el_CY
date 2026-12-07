@@ -15,7 +15,7 @@ title      "Greek locale for Cyprus"
 source     "Greek Debian Translation Team"
 address    "Konstantinos Margaritis, M. Asias 50, Nafplion 21100, Greece"
 contact    ""
-email      "bug-glibc@gnu.org"
+email      "libc-alpha@sourceware.org"
 tel        ""
 fax        ""
 language   "Greek"
@@ -115,6 +115,7 @@ t_fmt_ampm "%I:%M:%S %p"
 date_fmt "%a %d %b %Y %r %Z"
 week 7;19971130;1
 first_weekday 2
+first_workday 2
 END LC_TIME
 
 LC_PAPER

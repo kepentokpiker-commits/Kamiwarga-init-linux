@@ -15,7 +15,7 @@ title      "German locale for Germany"
 source     "Free Software Foundation, Inc."
 address    "https:////www.gnu.org//software//libc//"
 contact    ""
-email      "bug-glibc-locales@gnu.org"
+email      "libc-alpha@sourceware.org"
 tel        ""
 fax        ""
 language   "German"
@@ -157,6 +157,7 @@ date_fmt	"%a %-d. %b %H:%M:%S %Z %Y"
 
 week    7;19971130;4
 first_weekday 2
+first_workday 2
 END LC_TIME
 
 LC_MESSAGES

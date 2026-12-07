@@ -39,7 +39,7 @@ title      "Lithuanian locale for Lithuania"
 source     "Lithuanian Computer Society and"
 address    "P.O Box 1147, Donelaicio 60, 3000 Kaunas, Lithuania"
 contact    ""
-email      "bug-glibc-locales@gnu.org"
+email      "libc-alpha@sourceware.org"
 tel        ""
 fax        ""
 language   "Lithuanian"
@@ -239,6 +239,7 @@ am_pm     "";""
 t_fmt_ampm ""
 week 7;19971130;4
 first_weekday 2
+first_workday 2
 END LC_TIME
 
 LC_MESSAGES
