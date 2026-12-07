@@ -1,5 +1,7 @@
 #include <string.h>
-#include "first_stage_init.h"
+namespace android { namespace init {
+int FirstStageMain(int argc, char** argv);
+} }
 
 void tahap_selinux(bool permissive);
 
