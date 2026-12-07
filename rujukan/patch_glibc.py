@@ -46,3 +46,10 @@ def cutils_prop(s):
 
 
 tambal("system/core/libcutils/properties.cpp", cutils_prop, "libcutils property_list")
+
+def waitprop_decl(s):
+    return re.sub(r"#if defined\(__BIONIC__\)(\s*\n\s*bool WaitForProperty\()",
+                  r"#if 1  // glibc: definisi di compat/waitprop.cpp\1", s, count=1)
+
+
+tambal("system/libbase/include/android-base/properties.h", waitprop_decl, "libbase WaitForProperty decl")
