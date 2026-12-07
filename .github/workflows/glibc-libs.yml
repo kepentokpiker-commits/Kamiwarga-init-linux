@@ -157,3 +157,11 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           exit 0
+
+      - name: Unggah init_first_stage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: init-first-stage-glibc
+          path: out/glibc/init_first_stage
+          if-no-files-found: warn
