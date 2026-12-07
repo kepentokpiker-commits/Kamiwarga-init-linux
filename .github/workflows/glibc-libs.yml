@@ -125,6 +125,8 @@ jobs:
           head -5 /usr/aarch64-linux-gnu/lib/libm.a || true
           dpkg -L libc6-dev-arm64-cross | grep -E 'libm(vec)?[-.]' || true
           find / \( -name 'libm-2*.a' -o -name 'libmvec*.a' \) 2>/dev/null | head || true
+          sudo mkdir -p /usr/aarch64-linux-gnu/usr
+          sudo ln -sfn /usr/aarch64-linux-gnu /usr/aarch64-linux-gnu/usr/aarch64-linux-gnu
 
       - name: Coba link init_first_stage
         run: |
