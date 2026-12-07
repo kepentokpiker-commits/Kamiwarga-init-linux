@@ -158,10 +158,26 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           exit 0
 
+      - name: Coba link init_tahap2
+        run: |
+          set +e
+          ninja -f out/glibc/build.ninja out/glibc/init_tahap2 > /tmp/link2.log 2>&1
+          echo "kode keluar link tahap2: $?"
+          {
+            echo "### Percobaan link init_tahap2"
+            echo '```'
+            grep -oE "undefined reference to \`[^']+'" /tmp/link2.log | sort | uniq -c | sort -rn | head -n 30
+            tail -n 15 /tmp/link2.log | cut -c1-220
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+
       - name: Unggah init_first_stage
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: init-first-stage-glibc
-          path: out/glibc/init_first_stage
+          path: |
+            out/glibc/init_first_stage
+            out/glibc/init_tahap2
           if-no-files-found: warn

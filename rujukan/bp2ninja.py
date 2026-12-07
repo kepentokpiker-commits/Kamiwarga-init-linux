@@ -604,9 +604,14 @@ def main():
     if utuh:
         libs = "-Wl,--whole-archive " + " ".join(utuh) + " -Wl,--no-whole-archive " + libs
     libs += " " + a.link_extra + " -lpthread -ldl -lm"
-    inti = objs.get(a.root, []) + objs.get("compat", [])
+    kompat_obj = objs.get("compat", [])
+    tahap2 = [o for o in kompat_obj if "init_tahap2" in o]
+    inti = objs.get(a.root, []) + [o for o in kompat_obj if o not in tahap2]
     L.append("build %s/init_first_stage: link %s | %s\n  libs = %s" %
              (out, " ".join(inti), " ".join(l for _, l in arsip), esc(libs)))
+    if tahap2:
+        L.append("build %s/init_tahap2: link %s | %s\n  libs = %s" %
+                 (out, " ".join(kompat_obj), " ".join(l for _, l in arsip), esc(libs)))
     L.append("build libs: phony " + " ".join(l for _, l in arsip))
     L.append("build init_objs: phony " + " ".join(inti))
     L.append("default libs init_objs")
