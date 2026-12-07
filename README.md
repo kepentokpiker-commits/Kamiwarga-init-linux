@@ -40,7 +40,7 @@ Catatan: karena binary di-strip, "tidak terlihat" belum berarti pasti tidak ada.
 libbase, liblog, libcutils, fs_mgr, liblp, libdm, libavb/libfs_avb, boringssl, libfec, libsnapshot, libfiemap, protobuf-lite, brotli, zlib, libselinux (fork Android), pcre2, libcap + libpsx, libuuid, libmodprobe.
 
 ## 5. Doxsli (dokumen asli)
-
+```
 ============== ANALISIS ELF ==============
 Path    : /data/local/tmp/super_copy/boot_out/rd/init
 Ukuran  : 2.4 MB (2523864 byte)
@@ -4381,3 +4381,4 @@ Simbol  : 0 impor, 0 ekspor/terdefinisi, 3887 dari .gnu_debugdata
   M zcfree
   M zoneinit
 ===========================================
+```
