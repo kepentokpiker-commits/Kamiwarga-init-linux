@@ -119,6 +119,13 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Diagnosa libm
+        run: |
+          ls -l /usr/aarch64-linux-gnu/lib | grep -E 'libm[-.]|libmvec' || true
+          head -5 /usr/aarch64-linux-gnu/lib/libm.a || true
+          dpkg -L libc6-dev-arm64-cross | grep -E 'libm(vec)?[-.]' || true
+          find / \( -name 'libm-2*.a' -o -name 'libmvec*.a' \) 2>/dev/null | head || true
+
       - name: Coba link init_first_stage
         run: |
           set +e
