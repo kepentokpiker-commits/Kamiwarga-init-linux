@@ -39,3 +39,10 @@ def basename_gnu(s):
 tambal("system/libbase/properties.cpp", prop_const, "libbase properties const")
 tambal("system/libbase/posix_strerror_r.cpp", strerror_xsi, "libbase strerror_r XSI")
 tambal("system/logging/logwrapper/logwrap.cpp", basename_gnu, "logwrap basename")
+
+def cutils_prop(s):
+    return s.replace("#if __has_include(<sys/system_properties.h>)",
+                     "#if 0  // glibc: tanpa properti bionic", 1)
+
+
+tambal("system/core/libcutils/properties.cpp", cutils_prop, "libcutils property_list")
