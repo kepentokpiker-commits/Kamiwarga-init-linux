@@ -581,6 +581,8 @@ def main():
                 if sufiks == "r1":
                     srcs.append("%s/%s.pb.cc" % (outdir, dasar))
         for s in srcs:
+            if n == a.root and s.endswith("first_stage_main.cpp"):
+                continue
             e = os.path.splitext(s)[1].lower()
             bahasa = "c" if e in (".c", ".s") else "cpp"
             regla = "cc" if bahasa == "c" else "cxx"
@@ -605,13 +607,9 @@ def main():
         libs = "-Wl,--whole-archive " + " ".join(utuh) + " -Wl,--no-whole-archive " + libs
     libs += " " + a.link_extra + " -lpthread -ldl -lm"
     kompat_obj = objs.get("compat", [])
-    tahap2 = [o for o in kompat_obj if "init_tahap2" in o]
-    inti = objs.get(a.root, []) + [o for o in kompat_obj if o not in tahap2]
-    L.append("build %s/init_first_stage: link %s | %s\n  libs = %s" %
+    inti = objs.get(a.root, []) + kompat_obj
+    L.append("build %s/init: link %s | %s\n  libs = %s" %
              (out, " ".join(inti), " ".join(l for _, l in arsip), esc(libs)))
-    if tahap2:
-        L.append("build %s/init_tahap2: link %s | %s\n  libs = %s" %
-                 (out, " ".join(kompat_obj), " ".join(l for _, l in arsip), esc(libs)))
     L.append("build libs: phony " + " ".join(l for _, l in arsip))
     L.append("build init_objs: phony " + " ".join(inti))
     L.append("default libs init_objs")

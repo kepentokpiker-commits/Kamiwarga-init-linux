@@ -138,10 +138,10 @@ jobs:
           sudo mkdir -p /usr/aarch64-linux-gnu/usr
           sudo ln -sfn /usr/aarch64-linux-gnu /usr/aarch64-linux-gnu/usr/aarch64-linux-gnu
 
-      - name: Coba link init_first_stage
+      - name: Coba link init
         run: |
           set +e
-          ninja -f out/glibc/build.ninja out/glibc/init_first_stage > /tmp/link.log 2>&1
+          ninja -f out/glibc/build.ninja out/glibc/init > /tmp/link.log 2>&1
           echo "kode keluar link: $?"
           {
             echo "=== SIMBOL TIDAK TERDEFINISI (60 teratas) ==="
@@ -158,26 +158,11 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           exit 0
 
-      - name: Coba link init_tahap2
-        run: |
-          set +e
-          ninja -f out/glibc/build.ninja out/glibc/init_tahap2 > /tmp/link2.log 2>&1
-          echo "kode keluar link tahap2: $?"
-          {
-            echo "### Percobaan link init_tahap2"
-            echo '```'
-            grep -oE "undefined reference to \`[^']+'" /tmp/link2.log | sort | uniq -c | sort -rn | head -n 30
-            tail -n 15 /tmp/link2.log | cut -c1-220
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-          exit 0
-
-      - name: Unggah init_first_stage
+      - name: Unggah init
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: init-first-stage-glibc
+          name: init-glibc
           path: |
-            out/glibc/init_first_stage
-            out/glibc/init_tahap2
+            out/glibc/init
           if-no-files-found: warn
