@@ -49,6 +49,14 @@ jobs:
             echo "::warning title=Patch hilang::rujukan/patch_reboot_utils.py tidak ada"
           fi
 
+      - name: Hasilkan cap_names.h (libcap)
+        run: |
+          d=external/libcap/libcap
+          awk -f external/libcap/generate_cap_names_list.awk $d/include/uapi/linux/capability.h > $d/cap_names.list.h
+          gcc -I$d -I$d/include -I$d/include/uapi -o /tmp/_makenames $d/_makenames.c || echo "::warning title=cap_names::_makenames gagal dikompilasi"
+          /tmp/_makenames > $d/cap_names.h || echo "::warning title=cap_names::cap_names.h gagal dibuat"
+          ls -l $d/cap_names.h
+
       - name: Hasilkan build.ninja
         run: |
           python3 rujukan/bp2ninja.py --top . --root init_first_stage --out out/glibc \
