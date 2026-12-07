@@ -42,7 +42,7 @@ DEP_KUNCI = ("static_libs", "whole_static_libs", "shared_libs", "header_libs",
              "export_header_lib_headers")
 FLAG_GLOBAL = ["-O2", "-ffunction-sections", "-fdata-sections", "-D_GNU_SOURCE", "-w",
                "-include", "compat/bionic_compat.h", "-idirafter", "/usr/include"]
-INC_GLOBAL = ["compat", "selinux/libselinux/include", "selinux/libsepol/include", "system/core/libutils/include"]
+INC_GLOBAL = ["compat", "selinux/libselinux/include", "selinux/libsepol/include", "system/core/libutils/include", "system/core/libsystem/include"]
 
 
 def unq(s):

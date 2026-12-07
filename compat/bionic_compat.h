@@ -20,6 +20,7 @@
 #include <sys/types.h>
 #include <sys/xattr.h>
 #include <linux/reboot.h>
+#include <android/api-level.h>
 #include <linux/magic.h>
 
 // Bionic menurunkan ini dari <linux/xattr.h>; di glibc cukup mendefinisikan sendiri

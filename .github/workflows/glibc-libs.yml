@@ -48,6 +48,7 @@ jobs:
           else
             echo "::warning title=Patch hilang::rujukan/patch_reboot_utils.py tidak ada"
           fi
+          python3 rujukan/patch_glibc.py
 
       - name: Hasilkan cap_names.h (libcap)
         run: |
