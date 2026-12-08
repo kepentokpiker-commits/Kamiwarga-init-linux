@@ -3,12 +3,22 @@ name: init-boot-linux
 on:
   workflow_dispatch:
     inputs:
-      varian:
+      var:
         description: "user atau userdebug"
+        required: false
         default: "user"
       release:
         description: "TARGET_RELEASE"
+        required: false
         default: "aosp_current"
+
+  push:
+    branches:
+      - init-linux
+    paths:
+      - ".github/workflows/Init_boot.yml"
+      - "system/core/init/**"
+      - "rujukan/**"
 
 jobs:
   build:
