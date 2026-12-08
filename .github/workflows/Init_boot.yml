@@ -1,25 +1,30 @@
-name: init-boot-linux
+name: init-system-linux
 
 on:
   workflow_dispatch:
     inputs:
-      varian:
+      var:
         description: "user atau userdebug"
+        required: false
         default: "user"
       release:
         description: "TARGET_RELEASE"
+        required: false
         default: "aosp_current"
+  push:
+    branches: [init-linux]
+    paths:
+      - ".github/workflows/Init_system.yml"
+      - "system/core/init/**"
+      - "rujukan/**"
 
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 340
-    defaults:
-      run:
-        shell: bash
     env:
-      VARIAN: ${{ inputs.varian }}
-      RELEASE: ${{ inputs.release }}
+      VAR: ${{ inputs.var || 'user' }}
+      RELEASE: ${{ inputs.release || 'aosp_current' }}
       TOP: /home/runner/aosp
     steps:
       - uses: actions/checkout@v4
