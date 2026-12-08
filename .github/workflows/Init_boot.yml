@@ -1,4 +1,4 @@
-name: init-boot
+name: init-boot-linux
 
 on:
   workflow_dispatch:
