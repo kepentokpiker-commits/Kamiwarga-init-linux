@@ -189,7 +189,7 @@ jobs:
             fi
           done
 
-          for extra_ext in libchrome e2fsprogs fec lz4 lzma xz zstd sqlite pcre gwp_asan scudo arm-optimized-routines squashfs-tools; do
+          for extra_ext in libchrome e2fsprogs fec lz4 lzma xz zstd sqlite pcre gwp_asan scudo arm-optimized-routines squashfs-tools jsoncpp; do
             if [ -d "$GITHUB_WORKSPACE/external/$extra_ext" ]; then
               mkdir -p "$TOP/external/$extra_ext"
               rsync -a --exclude=.git "$GITHUB_WORKSPACE/external/$extra_ext/" "$TOP/external/$extra_ext/"
@@ -307,6 +307,7 @@ jobs:
               "external/selinux",
               "external/sqlite",
               "external/squashfs-tools",
+              "external/jsoncpp",
               "external/starlark-go",
               "external/xz",
               "external/zlib",
