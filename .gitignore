@@ -1,0 +1,11 @@
+# hasil repo sync (bukan bagian repo ini)
+/cryptsetup/
+/e2fsprogs/
+/glibc/
+/kmod/
+/libcap/
+/lvm2/
+/selinux/
+/util-linux/
+/zlib/
+/system/core/init/
