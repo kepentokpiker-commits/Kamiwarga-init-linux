@@ -582,6 +582,9 @@ jobs:
           sed -i '/"liblmkd_utils",/d' "$TOP/system/core/init/Android.bp"
           cp "$GITHUB_WORKSPACE/rujukan/lmkd_service_stub.cpp" "$TOP/system/core/init/lmkd_service.cpp"
           echo "init: lmkd_service.cpp diganti stub, liblmkd_utils dibuang"
+          echo "=== cek setelah sed ==="
+          grep -n -e '"liblmkd_utils"' -e '"libxml2"' -e '"lib_apex_manifest_proto_lite"' -e '"libgenfslabelsversion.ffi"' "$TOP/system/core/init/Android.bp" || echo "bersih"
+          sed -n '160,190p' "$TOP/system/core/init/Android.bp"
           python3 "$GITHUB_WORKSPACE/rujukan/patch_reboot_utils.py" "$TOP/system/core/init/reboot_utils.cpp"
           D="$TOP/device/initbuild/init_min"
           mkdir -p "$D"
@@ -668,6 +671,11 @@ jobs:
       - name: Build init_second_stage
         run: |
           cd "$TOP"
+          echo "=== cek sebelum build ==="
+          pwd
+          grep -n -e '"liblmkd_utils"' -e '"libxml2"' -e '"lib_apex_manifest_proto_lite"' -e '"libgenfslabelsversion.ffi"' system/core/init/Android.bp || echo "bersih"
+          ls -la system/core/init/Android.bp system/core/init/lmkd_service.cpp
+          grep -rn --include=Android.bp -e '"libgenfslabelsversion.ffi"' -e '"lib_apex_manifest_proto_lite"' . 2>/dev/null | grep -v '^./out/' | head
           echo "::group::Release yang tersedia"; ls build/release/release_configs 2>&1 | head -n 40; echo "::endgroup::"
           export ALLOW_MISSING_DEPENDENCIES=true
           export GOMAXPROCS=2
