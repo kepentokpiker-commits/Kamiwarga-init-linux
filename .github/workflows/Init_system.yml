@@ -9,6 +9,12 @@ on:
       release:
         description: "TARGET_RELEASE"
         default: "aosp_current"
+  push:
+    branches: [init-linux]
+    paths:
+      - '.github/workflows/Init_system.yml'
+      - 'system/core/init/**'
+      - 'rujukan/**'
 
 jobs:
   build:
@@ -18,8 +24,8 @@ jobs:
       run:
         shell: bash
     env:
-      VARIAN: ${{ inputs.varian }}
-      RELEASE: ${{ inputs.release }}
+      VARIAN: ${{ inputs.varian || 'user' }}
+      RELEASE: ${{ inputs.release || 'aosp_current' }}
       TOP: /home/runner/aosp
     steps:
       - uses: actions/checkout@v4
