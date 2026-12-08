@@ -681,7 +681,7 @@ jobs:
           pwd
           grep -n -e '"liblmkd_utils"' -e '"libxml2"' -e '"lib_apex_manifest_proto_lite"' -e '"libgenfslabelsversion.ffi"' system/core/init/Android.bp || echo "bersih"
           ls -la system/core/init/Android.bp system/core/init/lmkd_service.cpp
-          grep -rn --include=Android.bp -e '"libgenfslabelsversion.ffi"' -e '"lib_apex_manifest_proto_lite"' . 2>/dev/null | grep -v '^./out/' | head
+          grep -rn --include=Android.bp -e '"libgenfslabelsversion.ffi"' -e '"lib_apex_manifest_proto_lite"' . 2>/dev/null | grep -v '^./out/' | head || true
           echo "::group::Release yang tersedia"; ls build/release/release_configs 2>&1 | head -n 40; echo "::endgroup::"
           export ALLOW_MISSING_DEPENDENCIES=true
           export GOMAXPROCS=2
