@@ -106,7 +106,6 @@ jobs:
               r'^system/tools/(aidl|xsdc)$',
               r'^toolchain/pgo-profiles$',
               r'^prebuilts/(build-tools|go/linux-x86|rust|jdk/jdk21|clang/host/linux-x86|gcc/linux-x86/host/x86_64-linux-glibc2\.17-4\.8)$',
-              r'^system/memory/lmkd$',
               r'^external/(golang-protobuf|starlark-go|go-cmp|libcxx|libcxxabi|libunwind|compiler-rt|sqlite|libchrome|scudo|gwp_asan|arm-optimized-routines|llvm-libc|squashfs-tools)$'
           ]
           for p in ET.parse('.repo/manifests/default.xml').getroot().iter('project'):
@@ -580,6 +579,9 @@ jobs:
           sed -i '/"libxml2",/d;/"lib_apex_manifest_proto_lite",/d;/"libgenfslabelsversion.ffi",/d' "$TOP/system/core/init/Android.bp"
           sed -i '/#include <genfslabelsversion.h>/d;s/get_genfs_labels_version()/0/' "$TOP/system/core/init/selinux.cpp"
           echo "init: libxml2, apex_manifest, genfslabelsversion dibuang di salinan runner; get_genfs_labels_version diganti 0"
+          sed -i '/"liblmkd_utils",/d' "$TOP/system/core/init/Android.bp"
+          cp "$GITHUB_WORKSPACE/rujukan/lmkd_service_stub.cpp" "$TOP/system/core/init/lmkd_service.cpp"
+          echo "init: lmkd_service.cpp diganti stub, liblmkd_utils dibuang"
           python3 "$GITHUB_WORKSPACE/rujukan/patch_reboot_utils.py" "$TOP/system/core/init/reboot_utils.cpp"
           D="$TOP/device/initbuild/init_min"
           mkdir -p "$D"
