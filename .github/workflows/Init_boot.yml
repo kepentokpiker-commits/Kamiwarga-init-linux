@@ -1,4 +1,4 @@
-name: init-boot-linux
+name: init-boots-linux
 
 on:
   workflow_dispatch:
@@ -11,10 +11,12 @@ on:
         description: "TARGET_RELEASE"
         required: false
         default: "aosp_current"
+
   push:
-    branches: [init-linux]
+    branches:
+      - init-linux
     paths:
-      - ".github/workflows/Init_system.yml"
+      - ".github/workflows/Init_boot.yml"
       - "system/core/init/**"
       - "rujukan/**"
 
