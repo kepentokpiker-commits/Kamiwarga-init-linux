@@ -112,7 +112,7 @@ jobs:
               r'^system/tools/(aidl|xsdc)$',
               r'^toolchain/pgo-profiles$',
               r'^prebuilts/(build-tools|go/linux-x86|rust|jdk/jdk21|clang/host/linux-x86|gcc/linux-x86/host/x86_64-linux-glibc2\.17-4\.8)$',
-              r'^external/(golang-protobuf|starlark-go|go-cmp|libcxx|libcxxabi|libunwind|compiler-rt|sqlite|libchrome|scudo|gwp_asan|arm-optimized-routines|llvm-libc|squashfs-tools)$'
+              r'^external/(golang-protobuf|starlark-go|go-cmp|libcxx|libcxxabi|libunwind|compiler-rt|sqlite|libchrome|scudo|gwp_asan|arm-optimized-routines|llvm-libc|squashfs-tools|jsoncpp)$'
           ]
           for p in ET.parse('.repo/manifests/default.xml').getroot().iter('project'):
               path = p.get('path') or p.get('name')
@@ -588,6 +588,8 @@ jobs:
           sed -i '/"liblmkd_utils",/d' "$TOP/system/core/init/Android.bp"
           cp "$GITHUB_WORKSPACE/rujukan/lmkd_service_stub.cpp" "$TOP/system/core/init/lmkd_service.cpp"
           echo "init: lmkd_service.cpp diganti stub, liblmkd_utils dibuang"
+          sed -i '/"apex-info-list",/d;/"libunwindstack",/d' "$TOP/system/core/init/Android.bp"
+          echo "init: apex-info-list dan libunwindstack dibuang di salinan runner"
           echo "=== cek setelah sed ==="
           grep -n -e '"liblmkd_utils"' -e '"libxml2"' -e '"lib_apex_manifest_proto_lite"' -e '"libgenfslabelsversion.ffi"' "$TOP/system/core/init/Android.bp" || echo "bersih"
           sed -n '160,190p' "$TOP/system/core/init/Android.bp"
