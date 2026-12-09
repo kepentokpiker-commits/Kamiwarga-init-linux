@@ -107,6 +107,8 @@ jobs:
               r'^toolchain/pgo-profiles$',
               r'^system/(apex|sepolicy|memory/lmkd)$',
               r'^external/libxml2$',
+              r'^external/jsoncpp$',
+              r'^external/rust/(android-crates-io|crates/rustc-demangle|crates/rustc-demangle-capi)$',
               r'^prebuilts/(build-tools|go/linux-x86|rust|jdk/jdk21|clang/host/linux-x86|gcc/linux-x86/host/x86_64-linux-glibc2\.17-4\.8)$',
               r'^external/(golang-protobuf|starlark-go|go-cmp|libcxx|libcxxabi|libunwind|compiler-rt|sqlite|libchrome|scudo|gwp_asan|arm-optimized-routines|llvm-libc|squashfs-tools)$'
           ]
@@ -295,6 +297,11 @@ jobs:
               "external/libcxxabi",
               "external/libunwind",
               "external/libxml2",
+              "external/jsoncpp",
+              "external/rust/android-crates-io/crates/rustc-demangle",
+              "external/rust/android-crates-io/crates/rustc-demangle-capi",
+              "external/rust/crates/rustc-demangle",
+              "external/rust/crates/rustc-demangle-capi",
               "external/llvm-libc",
               "external/lz4",
               "external/lzma",
@@ -670,10 +677,7 @@ jobs:
           ls external/libxml2 2>&1 | head -n 20
           grep -rn --include=Android.bp 'name: "libxml2"' external system 2>/dev/null | head -n 5
           echo "::endgroup::"
-          # buang system/apex selain proto (apexd dan testdata butuh modul Java yang tidak ada)
-          for d in system/apex/*/; do
-            [ "$d" = "system/apex/proto/" ] || rm -rf "$d"
-          done
+          bash "$GITHUB_WORKSPACE/ci/siapkan-second-stage.sh"
           echo "::group::Release yang tersedia"; ls build/release/release_configs 2>&1 | head -n 40; echo "::endgroup::"
           export ALLOW_MISSING_DEPENDENCIES=true
           export GOMAXPROCS=2
