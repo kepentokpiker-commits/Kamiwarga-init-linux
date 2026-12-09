@@ -21,12 +21,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 340
-    defaults:
-      run:
-        shell: bash
     env:
-      VARIAN: ${{ inputs.varian }}
-      RELEASE: ${{ inputs.release }}
+      VAR: ${{ inputs.var || 'user' }}
+      RELEASE: ${{ inputs.release || 'aosp_current' }}
       TOP: /home/runner/aosp
     steps:
       - uses: actions/checkout@v4
