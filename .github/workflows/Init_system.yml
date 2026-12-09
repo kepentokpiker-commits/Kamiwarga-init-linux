@@ -294,6 +294,7 @@ jobs:
               "external/libcxx",
               "external/libcxxabi",
               "external/libunwind",
+              "external/libxml2",
               "external/llvm-libc",
               "external/lz4",
               "external/lzma",
