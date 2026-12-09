@@ -664,6 +664,10 @@ jobs:
       - name: Build init_second_stage
         run: |
           cd "$TOP"
+          # buang system/apex selain proto (apexd dan testdata butuh modul Java yang tidak ada)
+          for d in system/apex/*/; do
+            [ "$d" = "system/apex/proto/" ] || rm -rf "$d"
+          done
           echo "::group::Release yang tersedia"; ls build/release/release_configs 2>&1 | head -n 40; echo "::endgroup::"
           export ALLOW_MISSING_DEPENDENCIES=true
           export GOMAXPROCS=2
