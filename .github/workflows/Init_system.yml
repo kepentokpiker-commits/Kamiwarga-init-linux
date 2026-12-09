@@ -105,6 +105,8 @@ jobs:
               r'^build/',
               r'^system/tools/(aidl|xsdc)$',
               r'^toolchain/pgo-profiles$',
+              r'^system/(apex|sepolicy|memory/lmkd)$',
+              r'^external/libxml2$',
               r'^prebuilts/(build-tools|go/linux-x86|rust|jdk/jdk21|clang/host/linux-x86|gcc/linux-x86/host/x86_64-linux-glibc2\.17-4\.8)$',
               r'^external/(golang-protobuf|starlark-go|go-cmp|libcxx|libcxxabi|libunwind|compiler-rt|sqlite|libchrome|scudo|gwp_asan|arm-optimized-routines|llvm-libc|squashfs-tools)$'
           ]
@@ -659,7 +661,7 @@ jobs:
               print("  %s  <-  %s%s" % (p, fs[0], " (+%d)" % (len(fs) - 1) if len(fs) > 1 else ""))
           PY
 
-      - name: Build init_first_stage
+      - name: Build init_second_stage
         run: |
           cd "$TOP"
           echo "::group::Release yang tersedia"; ls build/release/release_configs 2>&1 | head -n 40; echo "::endgroup::"
@@ -670,7 +672,7 @@ jobs:
           set +o pipefail
           source build/envsetup.sh
           lunch "init_min-${RELEASE}-${VARIAN}"
-          ( m --soong-only init_first_stage > /tmp/build.log 2>&1; echo $? > /tmp/rc ) &
+          ( m --soong-only init_second_stage > /tmp/build.log 2>&1; echo $? > /tmp/rc ) &
           PID=$!
           while kill -0 $PID 2>/dev/null; do
             sleep 120
@@ -690,8 +692,8 @@ jobs:
             tail -n 30 /tmp/build.log | cut -c1-200
           fi
           if [ "$RC" != 0 ]; then
-            echo "::error title=Build gagal (exit $RC)::m --soong-only init_first_stage keluar dengan kode $RC"
-            if find out -path "*init_first_stage*" -type f -name init -size +1M 2>/dev/null | grep -q .; then
+            echo "::error title=Build gagal (exit $RC)::m --soong-only init_second_stage keluar dengan kode $RC"
+            if find out -path "*init_second_stage*" -type f -name init -size +1M 2>/dev/null | grep -q .; then
               echo "::warning title=Ada kegagalan lain, tapi init sudah terbentuk::lanjut ke Periksa hasil"
             else
               exit "$RC"
