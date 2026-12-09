@@ -738,10 +738,8 @@ jobs:
             N=$(readelf -d "$f" 2>/dev/null | grep -c NEEDED) || true
             S=$(readelf -S "$f" 2>/dev/null | grep -c '\.symtab') || true
             echo "$f | $(stat -c%s "$f") | $(readelf -h "$f" 2>/dev/null | grep -m1 Machine | sed 's/ *Machine: *//') | INTERP=$I NEEDED=$N symtab=$S"
-            if [ "$I$N" = "00" ]; then
-              [ -z "$ANY" ] && ANY="$f"
-              [ "$S" = 0 ] && [ -z "$PILIH" ] && PILIH="$f"
-            fi
+            [ -z "$ANY" ] && ANY="$f"
+            [ "$S" = 0 ] && [ -z "$PILIH" ] && PILIH="$f"
           done
 
           PILIH="${PILIH:-$ANY}"
@@ -817,6 +815,17 @@ jobs:
 
           mkdir -p /home/runner/init-hasil
           cp "$PILIH" /home/runner/init-hasil/init
+          OUTP=out/target/product/init_min
+          echo "::group::Kebutuhan runtime init (dinamis)"
+          readelf -l "$PILIH" | grep -i 'interpreter' || true
+          readelf -d "$PILIH" | grep -E 'RUNPATH|RPATH' || true
+          for l in $(readelf -d "$PILIH" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p'); do
+            if [ -e "$OUTP/system/lib64/$l" ]; then echo "ada        $l"; else echo "TIDAK ADA  $l (tidak ada di system/lib64)"; fi
+          done
+          echo "--- isi $OUTP/system/lib64 ---"; ls "$OUTP/system/lib64" | head -n 100
+          echo "::endgroup::"
+          tar -C "$OUTP" -czf /home/runner/init-hasil/system-init_min.tar.gz system
+          ls -l /home/runner/init-hasil
           echo "ada=1" >> "$GITHUB_OUTPUT"
 
       - name: Daftar isi repo yang terpakai
@@ -852,4 +861,4 @@ jobs:
         if: steps.cek.outputs.ada == '1'
         with:
           name: init-hasil
-          path: /home/runner/init-hasil/init
+          path: /home/runner/init-hasil
