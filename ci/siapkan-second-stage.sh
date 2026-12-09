@@ -23,6 +23,7 @@ xsd_config {
     package_name: "com.android.apex",
     api_dir: "apex-info-list-api",
     gen_writer: true,
+    root_elements: ["apex-info-list", "apex-info"],
 }
 EOF
   echo "apexd: dipangkas, tersisa:"; ls system/apex/apexd
