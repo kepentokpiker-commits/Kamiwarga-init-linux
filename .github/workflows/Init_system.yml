@@ -702,6 +702,10 @@ jobs:
             grep -oE 'module [A-Za-z0-9_.+-]+ missing dependencies: [A-Za-z0-9_.+, -]+' /tmp/build.log | sort -u | head -n 40
             echo "=== ERROR KOMPILASI ATAU LINK (dengan konteks) ==="
             grep -E -A3 'fatal error|error:|undefined reference|undefined symbol' /tmp/build.log | cut -c1-260 | head -n 120
+            echo "=== KONTEKS SETIAP FAILED (output alat) ==="
+            grep -A25 '^FAILED:' /tmp/build.log | grep -v '^\[' | cut -c1-300 | head -n 120
+            echo "=== PERINTAH xsdc YANG GAGAL ==="
+            grep -A1 '^FAILED:.*com_android_apex.cpp' /tmp/build.log | tail -n 1 | cut -c1-1500
             echo "=== 30 baris terakhir ==="
             tail -n 30 /tmp/build.log | cut -c1-200
           fi
