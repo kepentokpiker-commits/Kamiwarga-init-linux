@@ -17,16 +17,17 @@ on:
       - ".github/workflows/Init_system.yml"
       - "system/core/init/**"
       - "rujukan/**"
-
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 340
+    defaults:
+      run:
+        shell: bash
     env:
-      VAR: ${{ inputs.var || 'user' }}
-      RELEASE: ${{ inputs.release || 'aosp_current' }}
+      VARIAN: ${{ inputs.varian }}
+      RELEASE: ${{ inputs.release }}
       TOP: /home/runner/aosp
-
     steps:
       - uses: actions/checkout@v4
 
@@ -111,8 +112,12 @@ jobs:
               r'^build/',
               r'^system/tools/(aidl|xsdc)$',
               r'^toolchain/pgo-profiles$',
+              r'^system/(apex|sepolicy|memory/lmkd)$',
+              r'^external/libxml2$',
+              r'^external/jsoncpp$',
+              r'^external/rust/(android-crates-io|crates/rustc-demangle|crates/rustc-demangle-capi)$',
               r'^prebuilts/(build-tools|go/linux-x86|rust|jdk/jdk21|clang/host/linux-x86|gcc/linux-x86/host/x86_64-linux-glibc2\.17-4\.8)$',
-              r'^external/(golang-protobuf|starlark-go|go-cmp|libcxx|libcxxabi|libunwind|compiler-rt|sqlite|libchrome|scudo|gwp_asan|arm-optimized-routines|llvm-libc|squashfs-tools|jsoncpp)$'
+              r'^external/(golang-protobuf|starlark-go|go-cmp|libcxx|libcxxabi|libunwind|compiler-rt|sqlite|libchrome|scudo|gwp_asan|arm-optimized-routines|llvm-libc|squashfs-tools)$'
           ]
           for p in ET.parse('.repo/manifests/default.xml').getroot().iter('project'):
               path = p.get('path') or p.get('name')
@@ -189,7 +194,7 @@ jobs:
             fi
           done
 
-          for extra_ext in libchrome e2fsprogs fec lz4 lzma xz zstd sqlite pcre gwp_asan scudo arm-optimized-routines squashfs-tools jsoncpp; do
+          for extra_ext in libchrome e2fsprogs fec lz4 lzma xz zstd sqlite pcre gwp_asan scudo arm-optimized-routines squashfs-tools; do
             if [ -d "$GITHUB_WORKSPACE/external/$extra_ext" ]; then
               mkdir -p "$TOP/external/$extra_ext"
               rsync -a --exclude=.git "$GITHUB_WORKSPACE/external/$extra_ext/" "$TOP/external/$extra_ext/"
@@ -298,6 +303,12 @@ jobs:
               "external/libcxx",
               "external/libcxxabi",
               "external/libunwind",
+              "external/libxml2",
+              "external/jsoncpp",
+              "external/rust/android-crates-io/crates/rustc-demangle",
+              "external/rust/android-crates-io/crates/rustc-demangle-capi",
+              "external/rust/crates/rustc-demangle",
+              "external/rust/crates/rustc-demangle-capi",
               "external/llvm-libc",
               "external/lz4",
               "external/lzma",
@@ -307,7 +318,6 @@ jobs:
               "external/selinux",
               "external/sqlite",
               "external/squashfs-tools",
-              "external/jsoncpp",
               "external/starlark-go",
               "external/xz",
               "external/zlib",
@@ -583,20 +593,6 @@ jobs:
           UNW=$(grep -c '"libunwindstack_no_dex",' "$TOP/system/core/init/Android.bp" || true)
           sed -i '/"libunwindstack_no_dex",/d' "$TOP/system/core/init/Android.bp"
           echo "init/Android.bp: baris libunwindstack_no_dex dibuang di salinan runner: $UNW (init asli tidak membawa unwinder)"
-          sed -i '/"libxml2",/d;/"lib_apex_manifest_proto_lite",/d;/"libgenfslabelsversion.ffi",/d' "$TOP/system/core/init/Android.bp"
-          sed -i '/#include <genfslabelsversion.h>/d;s/get_genfs_labels_version()/0/' "$TOP/system/core/init/selinux.cpp"
-          echo "init: libxml2, apex_manifest, genfslabelsversion dibuang di salinan runner; get_genfs_labels_version diganti 0"
-          sed -i '/"liblmkd_utils",/d' "$TOP/system/core/init/Android.bp"
-          cp "$GITHUB_WORKSPACE/rujukan/lmkd_service_stub.cpp" "$TOP/system/core/init/lmkd_service.cpp"
-          echo "init: lmkd_service.cpp diganti stub, liblmkd_utils dibuang"
-          sed -i '/"apex-info-list",/d;/"libunwindstack",/d' "$TOP/system/core/init/Android.bp"
-          echo "init: apex-info-list dan libunwindstack dibuang di salinan runner"
-          sed -i '/#include <unwindstack\/AndroidUnwinder.h>/d' "$TOP/system/core/init/init.cpp"
-          sed -i 's/std::to_string(SEPOLICY_VERSION)/std::string("30")/' "$TOP/system/core/init/selinux.cpp"
-          echo "init: include unwindstack dibuang dari init.cpp, SEPOLICY_VERSION diganti 30"
-          echo "=== cek setelah sed ==="
-          grep -n -e '"liblmkd_utils"' -e '"libxml2"' -e '"lib_apex_manifest_proto_lite"' -e '"libgenfslabelsversion.ffi"' "$TOP/system/core/init/Android.bp" || echo "bersih"
-          sed -n '160,190p' "$TOP/system/core/init/Android.bp"
           python3 "$GITHUB_WORKSPACE/rujukan/patch_reboot_utils.py" "$TOP/system/core/init/reboot_utils.cpp"
           D="$TOP/device/initbuild/init_min"
           mkdir -p "$D"
@@ -683,11 +679,12 @@ jobs:
       - name: Build init_second_stage
         run: |
           cd "$TOP"
-          echo "=== cek sebelum build ==="
-          pwd
-          grep -n -e '"liblmkd_utils"' -e '"libxml2"' -e '"lib_apex_manifest_proto_lite"' -e '"libgenfslabelsversion.ffi"' system/core/init/Android.bp || echo "bersih"
-          ls -la system/core/init/Android.bp system/core/init/lmkd_service.cpp
-          grep -rn --include=Android.bp -e '"libgenfslabelsversion.ffi"' -e '"lib_apex_manifest_proto_lite"' . 2>/dev/null | grep -v '^./out/' | head || true
+          echo "::group::Cek libxml2"
+          grep -n 'libxml2' "$HOME/projects.txt" || echo "libxml2 TIDAK ada di projects.txt"
+          ls external/libxml2 2>&1 | head -n 20
+          grep -rn --include=Android.bp 'name: "libxml2"' external system 2>/dev/null | head -n 5
+          echo "::endgroup::"
+          bash "$GITHUB_WORKSPACE/ci/siapkan-second-stage.sh"
           echo "::group::Release yang tersedia"; ls build/release/release_configs 2>&1 | head -n 40; echo "::endgroup::"
           export ALLOW_MISSING_DEPENDENCIES=true
           export GOMAXPROCS=2
@@ -712,6 +709,10 @@ jobs:
             grep -oE 'module [A-Za-z0-9_.+-]+ missing dependencies: [A-Za-z0-9_.+, -]+' /tmp/build.log | sort -u | head -n 40
             echo "=== ERROR KOMPILASI ATAU LINK (dengan konteks) ==="
             grep -E -A3 'fatal error|error:|undefined reference|undefined symbol' /tmp/build.log | cut -c1-260 | head -n 120
+            echo "=== KONTEKS SETIAP FAILED (output alat) ==="
+            grep -A25 '^FAILED:' /tmp/build.log | grep -v '^\[' | cut -c1-300 | head -n 120
+            echo "=== PERINTAH xsdc YANG GAGAL ==="
+            grep -A1 '^FAILED:.*com_android_apex.cpp' /tmp/build.log | tail -n 1 | cut -c1-1500
             echo "=== 30 baris terakhir ==="
             tail -n 30 /tmp/build.log | cut -c1-200
           fi
@@ -744,10 +745,8 @@ jobs:
             N=$(readelf -d "$f" 2>/dev/null | grep -c NEEDED) || true
             S=$(readelf -S "$f" 2>/dev/null | grep -c '\.symtab') || true
             echo "$f | $(stat -c%s "$f") | $(readelf -h "$f" 2>/dev/null | grep -m1 Machine | sed 's/ *Machine: *//') | INTERP=$I NEEDED=$N symtab=$S"
-            if [ "$I$N" = "00" ]; then
-              [ -z "$ANY" ] && ANY="$f"
-              [ "$S" = 0 ] && [ -z "$PILIH" ] && PILIH="$f"
-            fi
+            [ -z "$ANY" ] && ANY="$f"
+            [ "$S" = 0 ] && [ -z "$PILIH" ] && PILIH="$f"
           done
 
           PILIH="${PILIH:-$ANY}"
@@ -823,6 +822,17 @@ jobs:
 
           mkdir -p /home/runner/init-hasil
           cp "$PILIH" /home/runner/init-hasil/init
+          OUTP=out/target/product/init_min
+          echo "::group::Kebutuhan runtime init (dinamis)"
+          readelf -l "$PILIH" | grep -i 'interpreter' || true
+          readelf -d "$PILIH" | grep -E 'RUNPATH|RPATH' || true
+          for l in $(readelf -d "$PILIH" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p'); do
+            if [ -e "$OUTP/system/lib64/$l" ]; then echo "ada        $l"; else echo "TIDAK ADA  $l (tidak ada di system/lib64)"; fi
+          done
+          echo "--- isi $OUTP/system/lib64 ---"; ls "$OUTP/system/lib64" | head -n 100
+          echo "::endgroup::"
+          tar -C "$OUTP" -czf /home/runner/init-hasil/system-init_min.tar.gz system
+          ls -l /home/runner/init-hasil
           echo "ada=1" >> "$GITHUB_OUTPUT"
 
       - name: Daftar isi repo yang terpakai
@@ -858,4 +868,4 @@ jobs:
         if: steps.cek.outputs.ada == '1'
         with:
           name: init-hasil
-          path: /home/runner/init-hasil/init
+          path: /home/runner/init-hasil
