@@ -61,4 +61,23 @@ print("".join(list(difflib.unified_diff(o.splitlines(1), t.splitlines(1), "asli"
 PY
 grep -n -i 'dexfile\|demangle' system/unwinding/libunwindstack/Android.bp | head -n 30
 
+
+# 4. commons-cli-1.2 (dibutuhkan xsdc), dari Maven Central
+D=prebuilts/misc/common/commons-cli
+mkdir -p "$D"
+curl -fsSL -o "$D/commons-cli-1.2.jar" \
+  https://repo1.maven.org/maven2/commons-cli/commons-cli/1.2/commons-cli-1.2.jar
+ls -l "$D/commons-cli-1.2.jar"
+if [ "$(stat -c%s "$D/commons-cli-1.2.jar" 2>/dev/null || echo 0)" -gt 30000 ]; then
+  cat > "$D/Android.bp" <<'EOF'
+java_import_host {
+    name: "commons-cli-1.2",
+    jars: ["commons-cli-1.2.jar"],
+    visibility: ["//visibility:public"],
+}
+EOF
+else
+  echo "PERINGATAN: commons-cli-1.2.jar gagal diunduh"
+fi
+
 echo "::endgroup::"
