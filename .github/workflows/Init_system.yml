@@ -664,6 +664,11 @@ jobs:
       - name: Build init_second_stage
         run: |
           cd "$TOP"
+          echo "::group::Cek libxml2"
+          grep -n 'libxml2' "$HOME/projects.txt" || echo "libxml2 TIDAK ada di projects.txt"
+          ls external/libxml2 2>&1 | head -n 20
+          grep -rn --include=Android.bp 'name: "libxml2"' external system 2>/dev/null | head -n 5
+          echo "::endgroup::"
           # buang system/apex selain proto (apexd dan testdata butuh modul Java yang tidak ada)
           for d in system/apex/*/; do
             [ "$d" = "system/apex/proto/" ] || rm -rf "$d"
