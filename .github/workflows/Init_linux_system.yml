@@ -14,7 +14,7 @@ on:
   push:
     branches: [init-linux]
     paths:
-      - ".github/workflows/Init_system.yml"
+      - ".github/workflows/Init_linux_system.yml"
       - "system/core/init/**"
       - "rujukan/**"
 jobs:
