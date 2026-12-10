@@ -424,7 +424,8 @@ void ReadPolicy(std::string* policy) {
     }
 }
 
-void SelinuxSetEnforcement() {
+// void SelinuxSetEnforcement() {
+[[maybe_unused]] void SelinuxSetEnforcement() {
     bool kernel_enforcing = (security_getenforce() == 1);
     bool is_enforcing = IsEnforcing();
     if (kernel_enforcing != is_enforcing) {
