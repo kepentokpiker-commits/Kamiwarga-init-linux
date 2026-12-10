@@ -37,7 +37,7 @@ system_a
 ├── /var -->
 ├── /vendor -->
 ├── /vendor_dlkm -->
-├── /.bash_history -->
+└── /.bash_history -->
 ```
 
 ## rencana init
