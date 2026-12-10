@@ -43,10 +43,10 @@ system_a
 ## rencana init
 - Boot.img
 ```
-boot_signature
-karnel
-karnel_raw
-ramdisk
+/boot_signature
+/karnel
+/karnel_raw
+/ramdisk
 ├── /debug-ramdisk
 ├── /dev
 ├── /first-stage-ramdisk
@@ -61,7 +61,9 @@ ramdisk
 │             └── /build.prop
 │
 └── /calon-init-boot
+```
 #_isi build.prop
+```
 ####################################
 # from generate-common-build-props
 # These properties identify this partition image.
@@ -105,9 +107,9 @@ system_a
   setelah membaca fstab yang ada di ramdisk vendor_boot.img karena boot.img tidak membawa ramdisk
   # isi di vendor_boot.img
   ```
-  bootconfig
-  dtb
-  vendor_ramdisk01
+  /bootconfig
+  /dtb
+  /vendor_ramdisk01
   ├── /frist-stage-ramdisk
   │    └── /system
   │          ├── /lib
@@ -120,7 +122,7 @@ system_a
   │          │     ├── /ld-android.so
   │          │     ├── /libbase.so
   │          │     ├── /dan .so lainya
-  vendor_ramdisk02
+  /vendor_ramdisk02
   ├── /frist-stage-ramdisk
   │    └── /fstab.mt6789
   ```
