@@ -80,6 +80,13 @@
 #include "debug_ramdisk.h"
 #include "reboot_utils.h"
 #include "second_stage_resources.h"
+#include "action_manager.h"
+#include "action_parser.h"
+#include "builtins.h"
+#include "import_parser.h"
+#include "parser.h"
+#include "service_list.h"
+#include "service_parser.h"
 #include "snapuserd_transition.h"
 #include "util.h"
 #include "runrc.h"
@@ -772,6 +779,23 @@ bool EarlySetupOverlays() {
 void SetupOverlays() {}
 #endif
 
+
+static void RunRc(const std::string& path) {
+    ActionManager& am = ActionManager::GetInstance();
+    ServiceList& sl = ServiceList::GetInstance();
+    Action::set_function_map(&GetLinuxBootBuiltinFunctionMap());
+
+    Parser parser;
+    parser.AddSectionParser("service", std::make_unique<ServiceParser>(&sl, nullptr));
+    parser.AddSectionParser("on", std::make_unique<ActionParser>(&am, nullptr));
+    parser.AddSectionParser("import", std::make_unique<ImportParser>(&parser));
+    if (!parser.ParseConfig(path)) LOG(ERROR) << "rc: gagal parse " << path;
+
+    am.QueueEventTrigger("early-init");
+    am.QueueEventTrigger("init");
+    am.QueueEventTrigger("late-init");
+    while (am.HasMoreCommands()) am.ExecuteOneCommand();
+}
 int SetupSelinux(char** argv) {
     SetStdioToDevNull(argv);
     InitKernelLogging(argv);
@@ -784,7 +808,7 @@ int SetupSelinux(char** argv) {
         close(fd);
     }
 
-    RunRc("/etc/ubuntu-init.rc");
+    RunRc("/system/etc/ubuntu-init.rc");
     const char* path = "/sbin/init";
     const char* args[] = {path, nullptr};
     execv(path, const_cast<char**>(args));

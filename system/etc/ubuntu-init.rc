@@ -1,0 +1,14 @@
+on early-init
+    mkdir /run 0755
+    mount tmpfs tmpfs /run nosuid nodev
+
+on late-init
+    trigger boot
+
+on boot
+    write /dev/kmsg "rc: boot"
+    start tesservice
+
+service tesservice /bin/sh -c "echo halo > /run/tes"
+    user root
+    oneshot

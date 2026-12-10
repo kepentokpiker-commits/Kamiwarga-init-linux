@@ -1349,5 +1349,69 @@ const BuiltinFunctionMap& GetBuiltinFunctionMap() {
 }
 // Builtin-function-map end
 
+
+static Result<void> do_linux_start(const BuiltinArguments& args) {
+    Service* svc = ServiceList::GetInstance().FindService(args[1]);
+    if (!svc) return Error() << "service " << args[1] << " not found";
+    std::vector<char*> argv;
+    for (const auto& s : svc->args()) argv.push_back(const_cast<char*>(s.c_str()));
+    argv.push_back(nullptr);
+    pid_t pid = fork();
+    if (pid < 0) return ErrnoError() << "fork gagal";
+    if (pid == 0) {
+        setsid();
+        if (svc->gid() != 0 && setgid(svc->gid()) != 0) _exit(126);
+        if (svc->uid() != 0 && setuid(svc->uid()) != 0) _exit(126);
+        execv(argv[0], argv.data());
+        _exit(127);
+    }
+    LOG(INFO) << "rc: start " << svc->name() << " pid=" << pid;
+    return {};
+}
+
+static Result<void> do_linux_exec(const BuiltinArguments& args) {
+    const auto& v = args.args;
+    size_t i = 1;
+    for (size_t k = 1; k < v.size(); k++) {
+        if (v[k] == "--") { i = k + 1; break; }
+    }
+    if (i >= v.size()) return Error() << "exec: tidak ada command";
+    std::vector<char*> argv;
+    for (size_t k = i; k < v.size(); k++) argv.push_back(const_cast<char*>(v[k].c_str()));
+    argv.push_back(nullptr);
+    pid_t pid = fork();
+    if (pid < 0) return ErrnoError() << "fork gagal";
+    if (pid == 0) {
+        execv(argv[0], argv.data());
+        _exit(127);
+    }
+    int st = 0;
+    waitpid(pid, &st, 0);
+    if (!WIFEXITED(st) || WEXITSTATUS(st) != 0) {
+        return Error() << "exec: " << argv[0] << " gagal, status=" << st;
+    }
+    return {};
+}
+
+const BuiltinFunctionMap& GetLinuxBootBuiltinFunctionMap() {
+    constexpr std::size_t kMax = std::numeric_limits<std::size_t>::max();
+    static const BuiltinFunctionMap m = {
+        {"chmod",   {2, 2,    {true,  do_chmod}}},
+        {"chown",   {2, 3,    {true,  do_chown}}},
+        {"mkdir",   {1, 6,    {true,  do_mkdir}}},
+        {"symlink", {2, 2,    {true,  do_symlink}}},
+        {"write",   {2, 2,    {true,  do_write}}},
+        {"rm",      {1, 1,    {true,  do_rm}}},
+        {"rmdir",   {1, 1,    {true,  do_rmdir}}},
+        {"mount",   {3, kMax, {false, do_mount}}},
+        {"umount",  {1, 1,    {false, do_umount}}},
+        {"export",  {2, 2,    {false, do_export}}},
+        {"insmod",  {1, kMax, {true,  do_insmod}}},
+        {"trigger", {1, 1,    {false, do_trigger}}},
+        {"start",   {1, 1,    {false, do_linux_start}}},
+        {"exec",    {1, kMax, {false, do_linux_exec}}},
+    };
+    return m;
+}
 }  // namespace init
 }  // namespace android

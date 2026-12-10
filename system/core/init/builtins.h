@@ -38,6 +38,7 @@ struct BuiltinFunctionMapValue {
 using BuiltinFunctionMap = KeywordMap<BuiltinFunctionMapValue>;
 
 const BuiltinFunctionMap& GetBuiltinFunctionMap();
+const BuiltinFunctionMap& GetLinuxBootBuiltinFunctionMap();
 
 extern std::vector<std::string> late_import_paths;
 
