@@ -97,9 +97,11 @@ system_a
 ## apa saja yang perlu di ubah pada init aosp
 - 1.pada boot.img
   tidak ada yang perlu di ubah karena dia langsung menuju ke
+  ```
   ├── /system
   │    └── /bin
   │         └── /calon-init-system --> exec ke /sbin/init
+  ```
   setelah membaca fstab yang ada di ramdisk vendor_boot.img karena boot.img tidak membawa ramdisk
   # isi di vendor_boot.img
   ```
