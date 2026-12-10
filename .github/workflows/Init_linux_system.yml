@@ -722,6 +722,20 @@ jobs:
             fi
           fi
 
+      - name: Diagnosa link
+        if: failure()
+        run: |
+          cd "$TOP"
+          R=out/soong/.intermediates/system/core/init/init_second_stage/android_arm64_armv8-a/unstripped/init.rsp
+          echo "== library di baris link =="
+          tr ' ' '\n' < "$R" | grep -E 'libbase|liblog|libfs_mgr|liblp|libdm' || echo "TIDAK ADA di rsp"
+          echo "== arsip yang terbentuk =="
+          find out -name 'libbase.a' -o -name 'liblog.a' -o -name 'libfs_mgr.a' -o -name 'liblp.a' -o -name 'libdm.a' | xargs -r ls -la
+          echo "== isi libbase.a (cari LogMessage) =="
+          for f in $(find out -path '*libbase/android_arm64_armv8-a_static*' -name 'libbase.a' | head -n 2); do
+            echo "$f"; llvm-nm -C "$f" 2>/dev/null | grep -c 'LogMessage' || true
+          done
+
       - name: Periksa hasil
         id: cek
         run: |
