@@ -309,4 +309,30 @@ system_a
       3. 
       
   
-  
+# Rencana init.rc yang akan di baca init (elf)
+ - letak path sumber init.rc
+   ```
+   ├── /etc
+   │    └── /ubuntu-init.rc
+   ```
+ - apa isinya
+   ```
+   mkdir /data 0755
+   mount ext4 /dev/block/sdc67 /data noatime
+   mkdir /data/var 0755
+   mkdir /data/home 0755
+   exec /usr/bin/cp -an /usr/share/ubuntu-seed/var/. /data/var/
+   exec /usr/bin/cp -an /usr/share/ubuntu-seed/home/. /data/home/
+   mount none /data/var /var bind
+   mount none /data/home /home bind
+   mkdir /data/overlay 0755
+   mkdir /data/overlay/usr 0755
+   mkdir /data/overlay/usr/upper 0755
+   mkdir /data/overlay/usr/work 0755
+   mkdir /data/overlay/etc 0755
+   mkdir /data/overlay/etc/upper 0755
+   mkdir /data/overlay/etc/work 0755
+   mount overlay overlay /usr lowerdir=/usr,upperdir=/data/overlay/usr/upper,workdir=/data/overlay/usr/work
+   mount overlay overlay /etc lowerdir=/etc,upperdir=/data/overlay/etc/upper,workdir=/data/overlay/etc/work
+   ```
+# 
