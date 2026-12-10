@@ -16,7 +16,7 @@ on:
     branches:
       - init-linux
     paths:
-      - ".github/workflows/Init_boot.yml"
+      - ".github/workflows/Init_linux_boot.yml"
       - "system/core/init/**"
       - "rujukan/**"
 
@@ -28,8 +28,8 @@ jobs:
       run:
         shell: bash
     env:
-      VARIAN: ${{ inputs.varian }}
-      RELEASE: ${{ inputs.release }}
+      VARIAN: ${{ inputs.var || 'user' }}
+      RELEASE: ${{ inputs.release || 'aosp_current' }}
       TOP: /home/runner/aosp
     steps:
       - uses: actions/checkout@v4
@@ -679,7 +679,7 @@ jobs:
           set +e
           set +o pipefail
           source build/envsetup.sh
-          lunch "init_min-${RELEASE}-${VARIAN}"
+          lunch "init_min-${RELEASE}-${VARIAN}" || { echo "::error title=lunch gagal::init_min-${RELEASE}-${VARIAN}"; exit 1; }
           ( m --soong-only init_first_stage > /tmp/build.log 2>&1; echo $? > /tmp/rc ) &
           PID=$!
           while kill -0 $PID 2>/dev/null; do
