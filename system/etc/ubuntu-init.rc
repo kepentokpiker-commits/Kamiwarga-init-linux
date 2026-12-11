@@ -1,14 +1,15 @@
-on early-init
-    mkdir /run 0755
-    mount tmpfs tmpfs /run nosuid nodev
+on init
+    exec /usr/bin/sh /system/etc/ubuntu-mkblk.sh sdc67
+    mount ext4 /dev/block/sdc67 /data noatime
+    write /dev/kmsg "rc: data ter-mount"
+    exec /usr/bin/mkdir -p /data/var /data/home /data/overlay/usr/upper /data/overlay/usr/work /data/overlay/etc/upper /data/overlay/etc/work
+    exec /usr/bin/cp -an /usr/share/ubuntu-seed/var/. /data/var/
+    exec /usr/bin/cp -an /usr/share/ubuntu-seed/home/. /data/home/
+    mount none /data/var /var bind
+    mount none /data/home /home bind
+    mount overlay overlay /usr lowerdir=/usr,upperdir=/data/overlay/usr/upper,workdir=/data/overlay/usr/work
+    mount overlay overlay /etc lowerdir=/etc,upperdir=/data/overlay/etc/upper,workdir=/data/overlay/etc/work
+    write /dev/kmsg "rc: overlay selesai"
 
 on late-init
-    trigger boot
-
-on boot
-    write /dev/kmsg "rc: boot"
-    start tesservice
-
-service tesservice /bin/sh -c "echo halo > /run/tes"
-    user root
-    oneshot
+    write /dev/kmsg "rc: siap exec /sbin/init"

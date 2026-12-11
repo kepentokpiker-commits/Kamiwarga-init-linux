@@ -1408,6 +1408,7 @@ const BuiltinFunctionMap& GetLinuxBootBuiltinFunctionMap() {
         {"export",  {2, 2,    {false, do_export}}},
         {"insmod",  {1, kMax, {true,  do_insmod}}},
         {"trigger", {1, 1,    {false, do_trigger}}},
+        {"wait",    {1, 2,    {true,  do_wait}}},
         {"start",   {1, 1,    {false, do_linux_start}}},
         {"exec",    {1, kMax, {false, do_linux_exec}}},
     };

@@ -283,7 +283,15 @@ cc_defaults {
 cc_binary {
     name: "init_second_stage",
     defaults: ["init_second_stage_defaults"],
-    static_libs: ["libinit"],
+    static_libs: [
+        "libinit",
+        "libbase",
+        "liblog",
+        "libfs_mgr",
+        "liblp",
+        "libdm",
+    ],
+    ldflags: ["-Wl,--error-limit=0"],
     static_executable: true,
     visibility: ["//visibility:any_system_partition"],
     required: [
