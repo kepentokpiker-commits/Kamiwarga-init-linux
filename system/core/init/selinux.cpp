@@ -89,7 +89,14 @@
 #include "service_parser.h"
 #include "snapuserd_transition.h"
 #include "util.h"
-#include "runrc.h"
+#include <stdlib.h>
+#include <sys/mount.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <fstream>
+#include <sstream>
+#include <android-base/logging.h>
 
 using namespace std::string_literals;
 
